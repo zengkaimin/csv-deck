@@ -1,6 +1,7 @@
 import type { App } from 'obsidian';
 import { Modal, Setting } from 'obsidian';
 
+import { t } from './i18n.ts';
 import { FUNCTIONS, formulaError } from './table/formula.ts';
 
 /**
@@ -43,7 +44,7 @@ class ConfirmModal extends Modal {
 
 		new Setting(this.contentEl)
 			.addButton((button) =>
-				button.setButtonText('Cancel').onClick(() => {
+				button.setButtonText(t('cancel')).onClick(() => {
 					this.close();
 				}),
 			)
@@ -115,7 +116,7 @@ class PromptModal extends Modal {
 
 		new Setting(this.contentEl).addButton((button) =>
 			button
-				.setButtonText(this.options.cta ?? 'Save')
+				.setButtonText(this.options.cta ?? t('save'))
 				.setCta()
 				.onClick(() => {
 					this.submit();
@@ -184,7 +185,7 @@ class FormulaModal extends Modal {
 		this.titleEl.setText(this.options.title);
 		this.contentEl.addClass('csv-deck-formula-modal');
 
-		new Setting(this.contentEl).setName('Column name').addText((text) => {
+		new Setting(this.contentEl).setName(t('formulaColumnName')).addText((text) => {
 			text.setValue(this.draft.name).onChange((value) => {
 				this.draft.name = value;
 			});
@@ -193,8 +194,8 @@ class FormulaModal extends Modal {
 		});
 
 		const formula = new Setting(this.contentEl)
-			.setName('Formula')
-			.setDesc('Columns go in brackets. Nothing here is ever written to the CSV.')
+			.setName(t('formulaLabel'))
+			.setDesc(t('formulaDesc'))
 			.addTextArea((area) => {
 				area.setValue(this.draft.formula).onChange((value) => {
 					this.draft.formula = value;
@@ -220,7 +221,7 @@ class FormulaModal extends Modal {
 
 		new Setting(this.contentEl)
 			.addButton((button) =>
-				button.setButtonText('Cancel').onClick(() => {
+				button.setButtonText(t('cancel')).onClick(() => {
 					this.close();
 				}),
 			)
@@ -235,12 +236,12 @@ class FormulaModal extends Modal {
 	/** The two things nobody remembers: what the columns are called, and what the functions are. */
 	private reference(): void {
 		const details = this.contentEl.createEl('details', { cls: 'csv-deck-formula-help' });
-		details.createEl('summary', { text: 'Columns and functions' });
+		details.createEl('summary', { text: t('formulaHelpTitle') });
 
 		const columns = details.createDiv({ cls: 'csv-deck-formula-columns' });
 		columns.createEl('p', {
 			cls: 'setting-item-description',
-			text: this.options.columns.length > 0 ? 'Click a column to insert it.' : 'This file has no named columns yet.',
+			text: this.options.columns.length > 0 ? t('formulaClickToInsert') : t('formulaNoNamedCols'),
 		});
 		for (const name of this.options.columns) {
 			const chip = columns.createEl('button', { cls: 'csv-deck-formula-chip', text: `[${name}]` });

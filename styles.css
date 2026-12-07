@@ -28,13 +28,22 @@
 }
 
 .csv-deck {
-	--csv-deck-bar-height: 30px;
+	--csv-deck-bar-height: 32px;
 	--csv-deck-bar-inner: calc(var(--csv-deck-bar-height) - 1px);
-	--csv-deck-row-height: 30px;
+	--csv-deck-row-height: 36px;
 	--csv-deck-cell-lines: 1;
-	--csv-deck-icon-sm: 13px;
-	--csv-deck-icon-md: 15px;
-	--csv-deck-icon-lg: 17px;
+	--csv-deck-icon-sm: 14px;
+	--csv-deck-icon-md: 16px;
+	--csv-deck-icon-lg: 18px;
+	/* Linear-inspired theme-adaptive surface & accent tokens. */
+	--csv-deck-border: color-mix(in srgb, var(--background-modifier-border) 62%, transparent);
+	--csv-deck-border-strong: color-mix(in srgb, var(--background-modifier-border-hover) 82%, transparent);
+	--csv-deck-surface-subtle: color-mix(in srgb, var(--background-secondary) 55%, var(--background-primary));
+	--csv-deck-accent-soft: color-mix(in srgb, var(--interactive-accent) 11%, transparent);
+	--csv-deck-accent-hover: color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+	--csv-deck-accent-border: color-mix(in srgb, var(--interactive-accent) 34%, transparent);
+	--csv-deck-accent-ring: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 24%, transparent);
+	--csv-deck-elevated-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 28px rgba(0, 0, 0, 0.12);
 	/* Every cell has a 1px bottom border, and with border-collapse: separate that
 	   border adds to the row's height. The virtualised body assumes rows are
 	   exactly --csv-deck-row-height apart, so the contents get the rest. */
@@ -44,15 +53,51 @@
 	flex-direction: column;
 	min-height: 0;
 	flex: 1 1 auto;
+	background-color: var(--background-primary);
 }
 
-/* Crisp, uniform stroke clarity across every Lucide SVG inside the table view. */
+/* Custom Linear duotone icons: crisp geometric stroke + theme-adaptive accent duotone fill. */
 .csv-deck .svg-icon {
-	stroke-width: 1.85;
-	stroke-linecap: round;
-	stroke-linejoin: round;
 	shape-rendering: geometricPrecision;
 	flex-shrink: 0;
+	transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), color 120ms ease;
+}
+
+.svg-icon .cd-duo {
+	fill: color-mix(in srgb, var(--interactive-accent) 55%, currentColor);
+	fill-opacity: 0.28;
+	stroke: none;
+	transition: fill 140ms ease, fill-opacity 140ms ease;
+}
+
+.csv-deck-action:hover .cd-duo,
+.csv-deck-pill-btn:hover .cd-duo,
+.csv-deck-inspector-btn:hover .cd-duo,
+.csv-deck-card-action-btn:hover .cd-duo,
+.csv-deck-card-copy:hover .cd-duo {
+	fill: var(--interactive-accent);
+	fill-opacity: 0.38;
+}
+
+.csv-deck-action.is-active .cd-duo,
+.csv-deck-pill-btn.is-active .cd-duo,
+.csv-deck-view-switch .csv-deck-action.is-active .cd-duo,
+.csv-deck-add-row-btn .cd-duo,
+.csv-deck-inspector-tool-btn.is-active .cd-duo {
+	fill: var(--interactive-accent);
+	fill-opacity: 0.42;
+}
+
+.csv-deck-add-row-btn:hover .cd-duo {
+	fill: currentColor;
+	fill-opacity: 0.25;
+}
+
+@media (hover: hover) {
+	.csv-deck-action:hover .svg-icon,
+	.csv-deck-inspector-btn:hover .svg-icon {
+		transform: scale(1.06);
+	}
 }
 
 .is-mobile .csv-deck {
@@ -72,9 +117,9 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--size-2-2);
-	padding: var(--size-4-2) var(--size-4-3);
-	border-bottom: 1px solid var(--background-modifier-border);
+	gap: 8px;
+	padding: 8px 14px;
+	border-bottom: 1px solid var(--csv-deck-border);
 	background-color: var(--background-primary);
 	flex: 0 0 auto;
 }
@@ -82,16 +127,16 @@
 .csv-deck-toolbar-primary {
 	display: flex;
 	align-items: center;
-	gap: var(--size-2-2);
-	flex: 0 1 280px;
-	min-width: 180px;
+	gap: 8px;
+	flex: 0 1 286px;
+	min-width: 184px;
 }
 
 .csv-deck-toolbar-strip {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px;
+	gap: 5px;
 	flex: 1 1 auto;
 	min-width: 0;
 }
@@ -101,14 +146,14 @@
 	align-items: center;
 	gap: 2px;
 	padding: 2px;
-	border: 1px solid var(--background-modifier-border);
+	border: 1px solid var(--csv-deck-border);
 	border-radius: 8px;
-	background-color: var(--background-secondary);
+	background-color: var(--csv-deck-surface-subtle);
 	flex: 0 0 auto;
 }
 
 .csv-deck-view-switch .csv-deck-action {
-	width: 26px;
+	width: 28px;
 	height: 24px;
 	padding: 0;
 	border-radius: 6px;
@@ -119,8 +164,8 @@
 .csv-deck-view-switch .csv-deck-action.is-active,
 .csv-deck-view-switch .csv-deck-action.is-active:hover {
 	background-color: var(--background-primary);
-	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--background-modifier-border) 80%, transparent), var(--shadow-s);
-	color: var(--text-normal) !important;
+	box-shadow: inset 0 0 0 1px var(--csv-deck-accent-border), 0 1px 2px rgba(0, 0, 0, 0.07);
+	color: var(--text-accent) !important;
 }
 
 .csv-deck-search-wrap {
@@ -131,15 +176,40 @@
 	min-width: 0;
 }
 
-.csv-deck-search {
+.csv-deck-search-native {
+	flex: 1 1 auto;
+	min-width: 0;
+	width: 100%;
+	margin: 0;
+}
+
+.csv-deck-search-native::before {
+	top: 50%;
+	transform: translateY(-50%);
+}
+
+.csv-deck-search-native input.csv-deck-search {
 	width: 100%;
 	min-width: 0;
 	height: 28px;
+	padding-left: 28px;
+	padding-right: 28px;
+	border-radius: 7px;
+	border: 1px solid var(--csv-deck-border);
+	background-color: var(--csv-deck-surface-subtle);
+	font-size: var(--font-ui-smaller);
+	transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+}
+
+.csv-deck-search-native input.csv-deck-search:focus {
+	background-color: var(--background-primary);
+	border-color: var(--interactive-accent);
+	box-shadow: var(--csv-deck-accent-ring);
 }
 
 .csv-deck-search-count {
 	position: absolute;
-	right: 26px;
+	right: 28px;
 	padding: 1px 6px;
 	border-radius: 999px;
 	background-color: var(--background-secondary);
@@ -148,6 +218,7 @@
 	font-variant-numeric: tabular-nums;
 	line-height: 1.4;
 	pointer-events: none;
+	z-index: 1;
 }
 
 .csv-deck-search-count.is-zero {
@@ -158,31 +229,33 @@
 	display: none;
 }
 
-.csv-deck-pill-btn {
+.csv-deck button.csv-deck-pill-btn {
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
 	height: 28px;
-	padding: 0 9px;
-	border: 1px solid transparent;
+	padding: 0 10px;
+	border: 1px solid var(--csv-deck-border);
 	border-radius: 7px;
-	background-color: transparent;
-	box-shadow: none;
-	color: var(--text-muted);
+	background-color: var(--background-primary);
+	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03);
+	color: var(--text-normal);
 	font-size: var(--font-ui-smaller);
 	font-weight: var(--font-medium);
+	letter-spacing: -0.008em;
 	white-space: nowrap;
 	cursor: pointer;
 	flex: 0 0 auto;
-	transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 100ms ease;
+	transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease, transform 100ms ease;
 }
 
-.csv-deck-pill-btn:hover {
-	background-color: var(--background-modifier-hover);
+.csv-deck button.csv-deck-pill-btn:hover {
+	background-color: var(--csv-deck-surface-subtle);
+	border-color: var(--csv-deck-border-strong);
 	color: var(--text-normal);
 }
 
-.csv-deck-pill-btn:active {
+.csv-deck button.csv-deck-pill-btn:active {
 	transform: scale(0.96);
 }
 
@@ -193,17 +266,17 @@
 .csv-deck-card-copy:focus-visible,
 .csv-deck-gallery-group-header:focus-visible {
 	outline: none;
-	box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+	box-shadow: var(--csv-deck-accent-ring);
 }
 
-.csv-deck-pill-btn.is-active {
-	background-color: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
-	border-color: color-mix(in srgb, var(--interactive-accent) 32%, transparent);
+.csv-deck button.csv-deck-pill-btn.is-active {
+	background-color: var(--csv-deck-accent-soft);
+	border-color: var(--csv-deck-accent-border);
 	color: var(--text-accent);
 }
 
-.csv-deck-pill-btn.is-active:hover {
-	background-color: color-mix(in srgb, var(--interactive-accent) 20%, transparent);
+.csv-deck button.csv-deck-pill-btn.is-active:hover {
+	background-color: var(--csv-deck-accent-hover);
 	color: var(--text-accent);
 }
 
@@ -243,6 +316,24 @@
 	transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease, transform 100ms ease;
 }
 
+/* Keep the mobile back-from-search button strictly hidden on desktop. */
+.csv-deck-search-close {
+	display: none;
+}
+
+/* Linear-style primary accent add button. */
+.csv-deck button.csv-deck-add-row-btn {
+	background-color: var(--csv-deck-accent-soft);
+	box-shadow: inset 0 0 0 1px var(--csv-deck-accent-border);
+	color: var(--text-accent);
+}
+
+.csv-deck button.csv-deck-add-row-btn:hover {
+	background-color: var(--interactive-accent);
+	box-shadow: 0 2px 8px color-mix(in srgb, var(--interactive-accent) 28%, transparent);
+	color: var(--text-on-accent);
+}
+
 .csv-deck-action .svg-icon,
 .csv-deck-inspector-btn .svg-icon,
 .csv-deck-inspector-tool-btn .svg-icon,
@@ -274,8 +365,8 @@
 .csv-deck-action.is-active:hover,
 .csv-deck-inspector-tool-btn.is-active,
 .csv-deck-inspector-tool-btn.is-active:hover {
-	background-color: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
-	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--interactive-accent) 28%, transparent);
+	background-color: var(--csv-deck-accent-soft);
+	box-shadow: inset 0 0 0 1px var(--csv-deck-accent-border);
 	color: var(--text-accent) !important;
 }
 
@@ -299,10 +390,10 @@
 	display: flex;
 	flex-direction: column;
 	max-height: min(380px, 70vh);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
+	border: 1px solid var(--csv-deck-border-strong);
+	border-radius: 10px;
 	background-color: var(--background-primary);
-	box-shadow: var(--shadow-l);
+	box-shadow: var(--csv-deck-elevated-shadow);
 	overflow: hidden;
 	animation: csv-deck-pop-in 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -332,9 +423,14 @@
 	margin-left: var(--size-2-1);
 }
 
-.csv-deck-popover-search {
+.csv-deck-popover-search-wrap {
 	margin: var(--size-4-2);
 	width: calc(100% - var(--size-4-4));
+}
+
+.csv-deck-popover-search-wrap input.csv-deck-popover-search {
+	width: 100%;
+	height: 28px;
 	font-size: var(--font-ui-smaller);
 }
 
@@ -360,9 +456,15 @@
 	background-color: var(--background-modifier-hover);
 }
 
+.csv-deck-popover-toggle {
+	margin-left: auto;
+	flex: 0 0 auto;
+	transform: scale(0.82);
+	transform-origin: right center;
+}
+
 .csv-deck-popover-check {
 	margin: 0;
-	flex: 0 0 auto;
 }
 
 .csv-deck-popover-mark {
@@ -485,6 +587,7 @@
 	display: none;
 }
 
+/* Linear horizontal-first table: crisp row hairlines, no noisy vertical Excel borders. */
 .csv-deck-table th,
 .csv-deck-table td {
 	padding: 0;
@@ -492,8 +595,8 @@
 	   computed from those same numbers. Do not let a theme make them content-box. */
 	box-sizing: border-box;
 	margin: 0;
-	border-right: 1px solid var(--background-modifier-border);
-	border-bottom: 1px solid var(--background-modifier-border);
+	border-right: none;
+	border-bottom: 1px solid var(--csv-deck-border);
 	background-color: var(--background-primary);
 	overflow: hidden;
 }
@@ -503,7 +606,7 @@
 .csv-deck-table .is-pinned {
 	position: sticky;
 	z-index: 2;
-	box-shadow: 1px 0 0 0 var(--background-modifier-border);
+	box-shadow: 1px 0 0 0 var(--csv-deck-border);
 }
 
 .csv-deck-table .is-pinned-start {
@@ -516,10 +619,30 @@
 	position: sticky;
 	top: 0;
 	z-index: 3;
-	background-color: var(--background-secondary);
-	font-weight: var(--font-medium);
+	background-color: var(--csv-deck-surface-subtle);
+	border-bottom: 1px solid var(--csv-deck-border-strong);
+	color: var(--text-muted);
+	font-size: 11.5px;
+	font-weight: var(--font-semibold);
+	letter-spacing: -0.01em;
 	text-align: left;
 	user-select: none;
+}
+
+/* Whisper-quiet short divider tick between column headers (Linear style). */
+.csv-deck-header::after {
+	content: '';
+	position: absolute;
+	right: 0;
+	top: 9px;
+	bottom: 9px;
+	width: 1px;
+	background-color: var(--csv-deck-border);
+	pointer-events: none;
+}
+
+.csv-deck-header:hover {
+	color: var(--text-normal);
 }
 
 .csv-deck-table thead .is-pinned {
@@ -557,9 +680,9 @@
 .csv-deck-header-label {
 	display: flex;
 	align-items: center;
-	gap: var(--size-2-1);
+	gap: 5px;
 	height: var(--csv-deck-bar-inner);
-	padding: 0 var(--size-4-2);
+	padding: 0 12px;
 }
 
 .csv-deck-header-name {
@@ -642,13 +765,16 @@
    scrolling past behind it. Selection is stated after hover, so a selected row
    under the pointer reads as selected. */
 .csv-deck-row:hover td {
-	background-image: linear-gradient(var(--background-modifier-hover), var(--background-modifier-hover));
+	background-image: linear-gradient(
+		color-mix(in srgb, var(--interactive-accent) 4%, var(--background-modifier-hover)),
+		color-mix(in srgb, var(--interactive-accent) 4%, var(--background-modifier-hover))
+	);
 }
 
 .csv-deck-row.is-inspected td {
 	background-image: linear-gradient(
-		color-mix(in srgb, var(--interactive-accent) 9%, transparent),
-		color-mix(in srgb, var(--interactive-accent) 9%, transparent)
+		color-mix(in srgb, var(--interactive-accent) 8%, transparent),
+		color-mix(in srgb, var(--interactive-accent) 8%, transparent)
 	);
 }
 
@@ -659,6 +785,7 @@
 .csv-deck-row.is-inspected td.csv-deck-number {
 	color: var(--text-accent);
 	font-weight: var(--font-semibold);
+	box-shadow: inset 2.5px 0 0 0 var(--interactive-accent), 1px 0 0 0 var(--csv-deck-border-strong);
 }
 
 .csv-deck.is-multiline .csv-deck-table td.csv-deck-cell,
@@ -678,7 +805,7 @@
 .csv-deck-cell-content {
 	height: var(--csv-deck-cell-height);
 	line-height: var(--csv-deck-cell-height);
-	padding: 0 var(--size-4-2);
+	padding: 0 12px;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -690,8 +817,8 @@
 	-webkit-line-clamp: var(--csv-deck-cell-lines, 2);
 	box-sizing: border-box;
 	height: var(--csv-deck-cell-height);
-	line-height: 1.42;
-	padding: 6px var(--size-4-2);
+	line-height: 1.45;
+	padding: 7px 12px;
 	white-space: pre-wrap;
 	word-break: break-word;
 }
@@ -803,6 +930,20 @@ mark.csv-deck-match {
 	text-underline-offset: 2px;
 }
 
+.csv-deck-wikilink {
+	color: var(--link-color, var(--text-accent));
+	background-color: var(--csv-deck-accent-soft);
+	border-radius: 4px;
+	padding: 0 4px;
+	text-decoration: none;
+}
+
+.csv-deck.is-link-key .csv-deck-wikilink:hover {
+	cursor: pointer;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
 /* Only with the key that opens it held does a link look like one to click. */
 .csv-deck.is-link-key .csv-deck-link:hover {
 	cursor: pointer;
@@ -821,6 +962,25 @@ mark.csv-deck-match {
 
 .csv-deck-table td.csv-deck-cell.is-editing .csv-deck-cell-open-link {
 	display: none;
+}
+
+.csv-deck-table th.csv-deck-header.is-col-dragging {
+	opacity: 0.48;
+}
+
+.csv-deck-table th.csv-deck-header.is-drop-left {
+	box-shadow: inset 3px 0 0 0 var(--interactive-accent);
+	background-color: var(--csv-deck-accent-soft);
+}
+
+.csv-deck-table th.csv-deck-header.is-drop-right {
+	box-shadow: inset -3px 0 0 0 var(--interactive-accent);
+	background-color: var(--csv-deck-accent-soft);
+}
+
+.csv-deck-table td.csv-deck-cell.is-drop-cell {
+	background-color: var(--csv-deck-accent-soft);
+	box-shadow: inset 0 0 0 2px var(--interactive-accent);
 }
 
 .csv-deck-cell-open-link {
@@ -866,6 +1026,30 @@ mark.csv-deck-match {
 
 .csv-deck-suggest .suggestion-item {
 	font-size: var(--font-ui-small);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.csv-deck-note-suggest-item {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	padding: 5px 10px;
+}
+
+.csv-deck-note-suggest-title {
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-medium);
+	color: var(--text-normal);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.csv-deck-note-suggest-path {
+	font-size: 11px;
+	color: var(--text-faint);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -958,7 +1142,11 @@ mark.csv-deck-match {
 }
 
 .csv-deck-cell.is-active {
-	box-shadow: inset 0 0 0 2px var(--interactive-accent);
+	box-shadow: inset 0 0 0 1.5px var(--interactive-accent);
+	background-image: linear-gradient(
+		color-mix(in srgb, var(--interactive-accent) 6%, transparent),
+		color-mix(in srgb, var(--interactive-accent) 6%, transparent)
+	);
 }
 
 /* A gradient rather than a background colour, so it lays over zebra stripes,
@@ -1297,24 +1485,27 @@ mark.csv-deck-match {
 	display: flex;
 	flex-direction: column;
 	gap: var(--size-2-3);
-	padding: 14px 16px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: 12px;
+	padding: 13px 15px;
+	border: 1px solid var(--csv-deck-border);
+	border-radius: 10px;
 	background-color: var(--background-primary);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
 	cursor: pointer;
 	outline: none;
-	transition: border-color 130ms ease, transform 130ms cubic-bezier(0.22, 1, 0.36, 1), background-color 130ms ease;
+	transition: border-color 130ms ease, box-shadow 130ms ease, transform 130ms cubic-bezier(0.22, 1, 0.36, 1), background-color 130ms ease;
 }
 
 @media (hover: hover) {
 	.csv-deck-gallery-card:hover {
-		border-color: var(--background-modifier-border-hover);
+		border-color: color-mix(in srgb, var(--interactive-accent) 34%, var(--background-modifier-border));
+		box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
 		transform: translateY(-1px);
 	}
 
 	.csv-deck-gallery-card:hover .csv-deck-gallery-card-chevron {
 		opacity: 0.9;
-		transform: translateX(1px);
+		color: var(--text-accent);
+		transform: translateX(2px);
 	}
 }
 
@@ -1323,12 +1514,28 @@ mark.csv-deck-match {
 }
 
 .csv-deck-gallery-card:focus-visible {
-	box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+	box-shadow: var(--csv-deck-accent-ring);
 }
 
 .csv-deck-gallery-card.is-inspected {
 	border-color: var(--interactive-accent);
-	box-shadow: 0 0 0 1px var(--interactive-accent);
+	box-shadow: var(--csv-deck-accent-ring);
+}
+
+.csv-deck-gallery-cover {
+	margin: -4px -4px 4px;
+	height: 116px;
+	border-radius: 8px;
+	overflow: hidden;
+	background-color: var(--csv-deck-surface-subtle);
+	border: 1px solid var(--csv-deck-border);
+}
+
+.csv-deck-gallery-cover-img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	display: block;
 }
 
 .csv-deck-gallery-card-head {
@@ -1414,23 +1621,28 @@ mark.csv-deck-match {
 	word-break: break-word;
 }
 
-.csv-deck-gallery-url {
+.csv-deck button.csv-deck-gallery-url {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
 	max-width: 100%;
 	height: 24px;
 	padding: 0 8px;
-	border: 1px solid color-mix(in srgb, var(--interactive-accent) 28%, transparent);
+	border: 1px solid var(--csv-deck-accent-border);
 	border-radius: 999px;
-	background-color: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
+	background-color: var(--csv-deck-accent-soft);
 	box-shadow: none;
 	color: var(--text-accent);
 	font-size: var(--font-ui-smaller);
+	line-height: 1.2;
 	cursor: pointer;
 }
 
-.csv-deck-gallery-url:active {
+.csv-deck button.csv-deck-gallery-url:hover {
+	background-color: var(--csv-deck-accent-hover);
+}
+
+.csv-deck button.csv-deck-gallery-url:active {
 	transform: scale(0.96);
 }
 
@@ -1518,16 +1730,16 @@ mark.csv-deck-match {
 	color: var(--text-muted);
 }
 
-.csv-deck-board-col-btn {
+.csv-deck button.csv-deck-board-col-btn {
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
-	height: 26px;
-	padding: 0 9px;
-	border: 1px solid var(--background-modifier-border);
+	height: 28px;
+	padding: 0 10px;
+	border: 1px solid var(--csv-deck-border);
 	border-radius: 7px;
 	background-color: var(--background-primary);
-	box-shadow: none;
+	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03);
 	color: var(--text-normal);
 	font-size: var(--font-ui-smaller);
 	font-weight: var(--font-medium);
@@ -1535,9 +1747,9 @@ mark.csv-deck-match {
 	transition: background-color 110ms ease, border-color 110ms ease;
 }
 
-.csv-deck-board-col-btn:hover {
-	background-color: var(--background-modifier-hover);
-	border-color: var(--background-modifier-border-hover);
+.csv-deck button.csv-deck-board-col-btn:hover {
+	background-color: var(--csv-deck-surface-subtle);
+	border-color: var(--csv-deck-border-strong);
 }
 
 .csv-deck-board-col-chevron {
@@ -1626,10 +1838,11 @@ mark.csv-deck-match {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	padding: 10px 11px;
-	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 82%, transparent);
+	padding: 11px 12px;
+	border: 1px solid var(--csv-deck-border);
 	border-radius: 9px;
 	background-color: var(--background-primary);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
 	cursor: pointer;
 	transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease, opacity 120ms ease;
 }
@@ -1643,13 +1856,19 @@ mark.csv-deck-match {
 }
 
 .csv-deck-board-card:hover {
-	border-color: var(--background-modifier-border-hover);
-	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+	border-color: color-mix(in srgb, var(--interactive-accent) 34%, var(--background-modifier-border));
+	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+}
+
+.csv-deck-board-card:focus-visible {
+	outline: none;
+	border-color: var(--interactive-accent);
+	box-shadow: var(--csv-deck-accent-ring);
 }
 
 .csv-deck-board-card.is-inspected {
 	border-color: var(--interactive-accent);
-	box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+	box-shadow: var(--csv-deck-accent-ring);
 }
 
 .csv-deck-board-card.is-dragging {
@@ -1720,8 +1939,9 @@ mark.csv-deck-match {
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
-	border-left: 1px solid var(--background-modifier-border);
-	background-color: var(--background-secondary);
+	border-left: 1px solid var(--csv-deck-border-strong);
+	background-color: var(--background-primary);
+	box-shadow: -4px 0 20px rgba(0, 0, 0, 0.04);
 	overflow: hidden;
 	z-index: 6;
 }
@@ -1786,23 +2006,48 @@ mark.csv-deck-match {
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--size-4-2);
-	padding: 12px 14px;
-	border-bottom: 1px solid var(--background-modifier-border);
+	padding: 13px 16px 11px;
+	border-bottom: 1px solid var(--csv-deck-border);
+	background-color: var(--csv-deck-surface-subtle);
 	flex: 0 0 auto;
 }
 
 .csv-deck-inspector-heading {
 	display: flex;
 	flex-direction: column;
-	gap: 1px;
+	gap: 3px;
 	min-width: 0;
 	flex: 1 1 auto;
 }
 
-.csv-deck-inspector-title {
-	font-size: var(--font-ui-medium);
+.csv-deck-inspector-title-row {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	min-width: 0;
+}
+
+.csv-deck-inspector-badge {
+	flex: 0 0 auto;
+	padding: 1px 6px;
+	border-radius: 5px;
+	background-color: var(--csv-deck-accent-soft);
+	box-shadow: inset 0 0 0 1px var(--csv-deck-accent-border);
+	color: var(--text-accent);
+	font-family: var(--font-monospace);
+	font-size: 11px;
 	font-weight: var(--font-semibold);
-	letter-spacing: -0.01em;
+	line-height: 1.4;
+}
+
+.csv-deck-inspector-badge.is-hidden {
+	display: none;
+}
+
+.csv-deck-inspector-title {
+	font-size: 15px;
+	font-weight: var(--font-semibold);
+	letter-spacing: -0.018em;
 	color: var(--text-normal);
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -1816,6 +2061,10 @@ mark.csv-deck-match {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.csv-deck-inspector-pos.is-hidden {
+	display: none;
 }
 
 .csv-deck-inspector-controls {
@@ -1855,9 +2104,14 @@ mark.csv-deck-match {
 	display: none;
 }
 
-.csv-deck-inspector-search {
+.csv-deck-inspector-search-wrap {
 	flex: 1 1 auto;
 	min-width: 0;
+	width: 100%;
+}
+
+.csv-deck-inspector-search-wrap input.csv-deck-inspector-search {
+	width: 100%;
 	height: 28px;
 	font-size: var(--font-ui-smaller);
 }
@@ -1891,27 +2145,29 @@ mark.csv-deck-match {
 	text-align: center;
 }
 
-.csv-deck-inspector-empty-toggle {
+.csv-deck button.csv-deck-inspector-empty-toggle {
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	gap: 5px;
 	width: 100%;
-	height: 34px;
+	height: 32px;
 	margin-top: 10px;
 	padding: 0 12px;
-	border: 1px dashed var(--background-modifier-border);
-	border-radius: 10px;
+	border: 1px dashed var(--csv-deck-border-strong);
+	border-radius: 8px;
 	background-color: transparent;
 	box-shadow: none;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-medium);
 	cursor: pointer;
-	transition: background-color 120ms ease, color 120ms ease;
+	transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.csv-deck-inspector-empty-toggle:hover {
-	background-color: var(--background-modifier-hover);
+.csv-deck button.csv-deck-inspector-empty-toggle:hover {
+	background-color: var(--csv-deck-surface-subtle);
+	border-color: var(--csv-deck-accent-border);
 	color: var(--text-normal);
 }
 
@@ -1925,12 +2181,12 @@ mark.csv-deck-match {
 	height: var(--csv-deck-icon-sm);
 }
 
-/* Calm inset grouped card surface with delicate hairline dividers. */
+/* Linear-style clean inset property sheet with delicate hairline rows. */
 .csv-deck-card-group {
 	display: flex;
 	flex-direction: column;
-	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 82%, transparent);
-	border-radius: 12px;
+	border: 1px solid var(--csv-deck-border);
+	border-radius: 10px;
 	background-color: var(--background-primary);
 	overflow: hidden;
 }
@@ -1945,11 +2201,15 @@ mark.csv-deck-match {
 }
 
 .csv-deck-card-field + .csv-deck-card-field {
-	border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 68%, transparent);
+	border-top: 1px solid var(--csv-deck-border);
+}
+
+.csv-deck-card-field:hover {
+	background-color: color-mix(in srgb, var(--background-modifier-hover) 55%, transparent);
 }
 
 .csv-deck-card-field:focus-within {
-	background-color: color-mix(in srgb, var(--interactive-accent) 4%, var(--background-primary));
+	background-color: var(--csv-deck-accent-soft);
 }
 
 .csv-deck-card-field.is-search-hit {
@@ -2029,36 +2289,40 @@ mark.csv-deck-match {
 }
 
 /* 1-tap clickable URL card inside the inspector: opens directly in browser. */
-.csv-deck-card-url-btn {
+.csv-deck button.csv-deck-card-url-btn {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: 10px;
 	width: 100%;
+	height: auto;
+	min-height: 48px;
 	padding: 9px 11px;
-	margin-top: 2px;
-	border: 1px solid color-mix(in srgb, var(--interactive-accent) 26%, var(--background-modifier-border));
+	margin-top: 3px;
+	border: 1px solid var(--csv-deck-accent-border);
 	border-radius: 9px;
-	background-color: color-mix(in srgb, var(--interactive-accent) 7%, var(--background-secondary));
+	background-color: var(--csv-deck-accent-soft);
 	box-shadow: none;
+	line-height: 1.35;
 	text-align: left;
+	white-space: normal;
 	cursor: pointer;
 	transition: background-color 120ms ease, border-color 120ms ease, transform 100ms ease;
 }
 
-.csv-deck-card-url-btn:hover {
-	background-color: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-secondary));
-	border-color: color-mix(in srgb, var(--interactive-accent) 44%, transparent);
+.csv-deck button.csv-deck-card-url-btn:hover {
+	background-color: var(--csv-deck-accent-hover);
+	border-color: var(--interactive-accent);
 }
 
-.csv-deck-card-url-btn:active {
+.csv-deck button.csv-deck-card-url-btn:active {
 	transform: scale(0.985);
 }
 
 .csv-deck-card-url-text {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: 3px;
 	min-width: 0;
 	flex: 1 1 auto;
 }
@@ -2066,6 +2330,7 @@ mark.csv-deck-match {
 .csv-deck-card-url-host {
 	font-size: var(--font-ui-small);
 	font-weight: var(--font-medium);
+	line-height: 1.35;
 	color: var(--text-accent);
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -2074,7 +2339,8 @@ mark.csv-deck-match {
 
 .csv-deck-card-url-raw {
 	font-size: 11px;
-	color: var(--text-faint);
+	line-height: 1.35;
+	color: var(--text-muted);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -2084,10 +2350,11 @@ mark.csv-deck-match {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	width: 26px;
-	height: 26px;
+	width: 28px;
+	height: 28px;
 	border-radius: 7px;
-	background-color: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+	background-color: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
+	box-shadow: inset 0 0 0 1px var(--csv-deck-accent-border);
 	color: var(--text-accent);
 	flex: 0 0 auto;
 }
@@ -2098,30 +2365,31 @@ mark.csv-deck-match {
 }
 
 /* 1-tap colour pill dropdown inside the inspector. */
-.csv-deck-card-pill-picker {
+.csv-deck button.csv-deck-card-pill-picker {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
 	width: 100%;
-	min-height: 32px;
+	height: auto;
+	min-height: 34px;
 	margin-top: 2px;
-	padding: 4px 10px;
-	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 88%, transparent);
+	padding: 5px 10px;
+	border: 1px solid var(--csv-deck-border);
 	border-radius: 8px;
-	background-color: var(--background-secondary);
+	background-color: var(--csv-deck-surface-subtle);
 	box-shadow: none;
 	text-align: left;
 	cursor: pointer;
 	transition: background-color 110ms ease, border-color 110ms ease, transform 100ms ease;
 }
 
-.csv-deck-card-pill-picker:hover {
-	background-color: var(--background-modifier-hover);
-	border-color: var(--background-modifier-border-hover);
+.csv-deck button.csv-deck-card-pill-picker:hover {
+	background-color: var(--background-primary);
+	border-color: var(--csv-deck-accent-border);
 }
 
-.csv-deck-card-pill-picker:active {
+.csv-deck button.csv-deck-card-pill-picker:active {
 	transform: scale(0.985);
 }
 
@@ -2151,14 +2419,18 @@ mark.csv-deck-match {
 }
 
 /* Bottom left/right row switcher bar (thumb-zone on phones, clean footer on desktop). */
+.csv-deck-inspector:focus {
+	outline: none;
+}
+
 .csv-deck-inspector-footer {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--size-2-2);
-	padding: 8px 12px;
-	border-top: 1px solid var(--background-modifier-border);
-	background-color: var(--background-secondary);
+	padding: 9px 14px;
+	border-top: 1px solid var(--csv-deck-border);
+	background-color: var(--csv-deck-surface-subtle);
 	flex: 0 0 auto;
 }
 
@@ -2173,32 +2445,41 @@ mark.csv-deck-match {
 	font-variant-numeric: tabular-nums;
 }
 
-.csv-deck-inspector-step {
+.csv-deck button.csv-deck-inspector-step {
 	display: inline-flex;
 	align-items: center;
+	justify-content: center;
 	gap: 4px;
-	height: 30px;
+	height: 28px;
 	padding: 0 10px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: 8px;
+	border: 1px solid var(--csv-deck-border);
+	border-radius: 7px;
 	background-color: var(--background-primary);
-	box-shadow: none;
+	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03);
 	color: var(--text-normal);
 	font-size: var(--font-ui-smaller);
 	font-weight: var(--font-medium);
+	letter-spacing: -0.008em;
 	cursor: pointer;
-	transition: background-color 110ms ease, border-color 110ms ease, transform 100ms ease;
+	transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease, box-shadow 110ms ease, transform 100ms ease;
 }
 
-.csv-deck-inspector-step:hover:not(:disabled) {
-	background-color: var(--background-modifier-hover);
+.csv-deck button.csv-deck-inspector-step:hover:not(:disabled) {
+	background-color: var(--csv-deck-accent-soft);
+	border-color: var(--csv-deck-accent-border);
+	color: var(--text-accent);
 }
 
-.csv-deck-inspector-step:active:not(:disabled) {
+.csv-deck button.csv-deck-inspector-step:focus-visible {
+	outline: none;
+	box-shadow: var(--csv-deck-accent-ring);
+}
+
+.csv-deck button.csv-deck-inspector-step:active:not(:disabled) {
 	transform: scale(0.95);
 }
 
-.csv-deck-inspector-step:disabled {
+.csv-deck button.csv-deck-inspector-step:disabled {
 	opacity: 0.35;
 	pointer-events: none;
 }
@@ -2351,6 +2632,40 @@ mark.csv-deck-match {
 	display: none;
 }
 
+.csv-deck-card-media {
+	margin-top: 6px;
+}
+
+.csv-deck-card-media.is-hidden {
+	display: none;
+}
+
+.csv-deck button.csv-deck-card-image-btn {
+	display: block;
+	width: 100%;
+	height: auto;
+	padding: 4px;
+	border: 1px solid var(--csv-deck-border);
+	border-radius: 9px;
+	background-color: var(--csv-deck-surface-subtle);
+	box-shadow: none;
+	overflow: hidden;
+	cursor: pointer;
+	transition: border-color 120ms ease;
+}
+
+.csv-deck button.csv-deck-card-image-btn:hover {
+	border-color: var(--csv-deck-accent-border);
+}
+
+.csv-deck-card-image {
+	display: block;
+	width: 100%;
+	max-height: 184px;
+	border-radius: 6px;
+	object-fit: contain;
+}
+
 .csv-deck-card-links {
 	display: flex;
 	flex-wrap: wrap;
@@ -2362,24 +2677,26 @@ mark.csv-deck-match {
 	display: none;
 }
 
-.csv-deck-link-chip {
+.csv-deck button.csv-deck-link-chip {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
 	max-width: 100%;
-	height: 22px;
-	padding: 0 7px;
-	border: 1px solid var(--background-modifier-border);
+	height: 24px;
+	padding: 0 8px;
+	border: 1px solid var(--csv-deck-border);
 	border-radius: var(--radius-s);
-	background-color: var(--background-secondary);
+	background-color: var(--csv-deck-surface-subtle);
 	box-shadow: none;
 	color: var(--text-accent);
 	font-size: 11px;
+	line-height: 1.2;
 	cursor: pointer;
 }
 
-.csv-deck-link-chip:hover {
-	background-color: var(--background-modifier-hover);
+.csv-deck button.csv-deck-link-chip:hover {
+	background-color: var(--csv-deck-accent-soft);
+	border-color: var(--csv-deck-accent-border);
 }
 
 .csv-deck-link-chip-icon {
@@ -2401,12 +2718,30 @@ mark.csv-deck-match {
 
 /* ------------------------------------------------------------------- status */
 
+.csv-deck.has-native-status .csv-deck-status {
+	display: none;
+}
+
+.csv-deck-statusbar-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-variant-numeric: tabular-nums;
+}
+
+.csv-deck-statusbar-item.is-hidden {
+	display: none;
+}
+
 .csv-deck-status {
 	flex: 0 0 auto;
-	padding: var(--size-2-2) var(--size-4-3);
-	border-top: 1px solid var(--background-modifier-border);
+	padding: 5px 12px;
+	border-top: 1px solid var(--csv-deck-border);
+	background-color: var(--csv-deck-surface-subtle);
 	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.005em;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -2616,24 +2951,30 @@ mark.csv-deck-match {
 	gap: 10px;
 }
 
-.csv-deck-filter-add-btn {
+.csv-deck button.csv-deck-filter-add-btn {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
 	height: 28px;
 	padding: 0 10px;
-	border: 1px solid var(--background-modifier-border);
+	border: 1px solid var(--csv-deck-border);
 	border-radius: 7px;
 	background-color: var(--background-primary);
-	box-shadow: none;
+	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03);
 	color: var(--text-normal);
 	font-size: var(--font-ui-smaller);
 	font-weight: var(--font-medium);
 	cursor: pointer;
 }
 
-.csv-deck-filter-add-btn:hover:not(:disabled) {
-	background-color: var(--background-modifier-hover);
+.csv-deck button.csv-deck-filter-add-btn:hover:not(:disabled) {
+	background-color: var(--csv-deck-accent-soft);
+	border-color: var(--csv-deck-accent-border);
+	color: var(--text-accent);
+}
+
+.csv-deck button.csv-deck-filter-export-btn.is-hidden {
+	display: none;
 }
 
 .csv-deck-filter-add-icon {
@@ -2736,6 +3077,239 @@ mark.csv-deck-match {
 .csv-deck-create-pill-btn.is-selected {
 	border-color: var(--interactive-accent);
 	box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 24%, transparent);
+}
+
+/* ------------------------------------------- find & replace + quick jump */
+
+.csv-deck-find-replace-summary {
+	margin: 4px 0 10px;
+	padding: 7px 10px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 7px;
+	background-color: var(--background-secondary);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+}
+
+.csv-deck-find-replace-summary.has-matches {
+	border-color: color-mix(in srgb, var(--interactive-accent) 34%, transparent);
+	background-color: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
+	color: var(--text-accent);
+	font-weight: var(--font-medium);
+}
+
+.csv-deck-find-replace-summary.is-empty {
+	color: var(--text-error);
+}
+
+.csv-deck-jump-item {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+
+.csv-deck-jump-top {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	min-width: 0;
+}
+
+.csv-deck-jump-badge {
+	flex: 0 0 auto;
+	padding: 1px 6px;
+	border-radius: 5px;
+	background-color: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+	color: var(--text-accent);
+	font-family: var(--font-monospace);
+	font-size: 11px;
+	font-weight: var(--font-semibold);
+	font-variant-numeric: tabular-nums;
+}
+
+.csv-deck-jump-title {
+	min-width: 0;
+	flex: 1 1 auto;
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-medium);
+	color: var(--text-normal);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.csv-deck-jump-title.is-unnamed {
+	color: var(--text-faint);
+	font-style: italic;
+}
+
+.csv-deck-jump-sub {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* ------------------------------------------- markdown ![[file.csv]] embed */
+
+.internal-embed.csv-deck-embed-host {
+	display: block;
+	margin: 12px 0;
+	padding: 0;
+	border: none;
+	background: transparent;
+}
+
+.csv-deck-embed {
+	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 82%, transparent);
+	border-radius: 10px;
+	background-color: var(--background-primary);
+	overflow: hidden;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.csv-deck-embed-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 8px 12px;
+	border-bottom: 1px solid color-mix(in srgb, var(--background-modifier-border) 75%, transparent);
+	background-color: color-mix(in srgb, var(--background-secondary) 68%, var(--background-primary));
+}
+
+.csv-deck-embed-title-wrap {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	min-width: 0;
+	flex: 1 1 auto;
+}
+
+.csv-deck-embed-icon {
+	display: flex;
+	align-items: center;
+	color: var(--text-accent);
+	flex: 0 0 auto;
+}
+
+.csv-deck-embed-icon .svg-icon {
+	width: 15px;
+	height: 15px;
+}
+
+.csv-deck-embed-title {
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-semibold);
+	color: var(--text-normal);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.csv-deck-embed-meta {
+	font-size: 11px;
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	flex: 0 0 auto;
+}
+
+button.csv-deck-embed-open {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	height: 26px;
+	padding: 0 9px;
+	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 85%, transparent);
+	border-radius: 6px;
+	background-color: var(--background-primary);
+	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03);
+	color: var(--text-normal);
+	font-size: 11px;
+	font-weight: var(--font-medium);
+	cursor: pointer;
+	flex: 0 0 auto;
+	transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+button.csv-deck-embed-open:hover {
+	background-color: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
+	border-color: color-mix(in srgb, var(--interactive-accent) 32%, transparent);
+	color: var(--text-accent);
+}
+
+.csv-deck-embed-open-icon {
+	display: flex;
+	align-items: center;
+}
+
+.csv-deck-embed-open-icon .svg-icon {
+	width: 12px;
+	height: 12px;
+}
+
+.csv-deck-embed-scroll {
+	overflow-x: auto;
+	max-width: 100%;
+}
+
+.csv-deck-embed-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: var(--font-ui-smaller);
+	margin: 0 !important;
+}
+
+.csv-deck-embed-table th,
+.csv-deck-embed-table td {
+	padding: 6px 10px;
+	border: none !important;
+	border-bottom: 1px solid color-mix(in srgb, var(--background-modifier-border) 55%, transparent) !important;
+	text-align: left;
+	white-space: nowrap;
+	max-width: 240px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.csv-deck-embed-table thead th {
+	font-size: 11px;
+	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+	background-color: color-mix(in srgb, var(--background-secondary) 40%, var(--background-primary));
+}
+
+.csv-deck-embed-table tbody tr:last-child td {
+	border-bottom: none !important;
+}
+
+.csv-deck-embed-table td.is-url {
+	color: var(--text-accent);
+}
+
+.csv-deck-embed-table .is-more-col {
+	color: var(--text-faint);
+	text-align: center;
+}
+
+.csv-deck-embed-empty,
+.csv-deck-embed-empty-cell {
+	padding: 16px 12px;
+	text-align: center;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.csv-deck-embed-foot {
+	padding: 6px 12px;
+	border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 65%, transparent);
+	background-color: color-mix(in srgb, var(--background-secondary) 45%, var(--background-primary));
+	color: var(--text-faint);
+	font-size: 11px;
+	text-align: center;
 }
 
 /* ------------------------------------------------------------------- mobile */
@@ -2884,7 +3458,7 @@ mark.csv-deck-match {
 	flex: 0 0 auto;
 }
 
-.is-mobile .csv-deck-search {
+.is-mobile .csv-deck-search-native input.csv-deck-search {
 	height: 34px;
 	font-size: var(--font-ui-medium);
 }
@@ -2921,7 +3495,7 @@ mark.csv-deck-match {
 	display: none;
 }
 
-.is-mobile .csv-deck-pill-btn {
+.is-mobile .csv-deck button.csv-deck-pill-btn {
 	height: 32px;
 	padding: 0 11px;
 	font-size: var(--font-ui-small);
@@ -2930,9 +3504,10 @@ mark.csv-deck-match {
 	border-color: var(--background-modifier-border);
 }
 
-.is-mobile .csv-deck-pill-btn.is-active {
-	background-color: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
-	border-color: color-mix(in srgb, var(--interactive-accent) 38%, transparent);
+.is-mobile .csv-deck button.csv-deck-pill-btn.is-active {
+	background-color: var(--csv-deck-accent-soft);
+	border-color: var(--csv-deck-accent-border);
+	color: var(--text-accent);
 }
 
 .is-mobile .csv-deck-toolbar-strip .csv-deck-action {
@@ -2963,20 +3538,27 @@ mark.csv-deck-match {
 }
 
 /* Native-feeling mobile bottom sheet for the Row Card Inspector. */
+.is-mobile .csv-deck-inspector-backdrop {
+	background-color: rgba(0, 0, 0, 0.16);
+	backdrop-filter: blur(4px);
+}
+
 .is-mobile .csv-deck-sheet-handle {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	padding: 10px 0 4px;
+	padding: 9px 0 3px;
+	background-color: var(--background-primary);
 	flex: 0 0 auto;
 	touch-action: none;
 }
 
 .is-mobile .csv-deck-sheet-pill {
-	width: 38px;
+	width: 36px;
 	height: 4px;
 	border-radius: 999px;
 	background-color: var(--background-modifier-border-hover);
+	opacity: 0.75;
 }
 
 .is-mobile .csv-deck-workspace.is-inspector-overlay .csv-deck-inspector {
@@ -2988,9 +3570,11 @@ mark.csv-deck-match {
 	height: 88%;
 	max-height: calc(100% - 14px);
 	border-left: none;
-	border-top: 1px solid var(--background-modifier-border);
-	border-radius: 18px 18px 0 0;
-	box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.22);
+	border-top: 1px solid var(--csv-deck-border);
+	border-radius: 20px 20px 0 0;
+	background-color: var(--background-primary);
+	overflow: hidden;
+	box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.12);
 	transform: translateY(var(--csv-deck-sheet-drag, 0px));
 	transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 	animation: csv-deck-sheet-up 200ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -3001,7 +3585,9 @@ mark.csv-deck-match {
 }
 
 .is-mobile .csv-deck-inspector-header {
-	padding: 4px 14px 10px;
+	padding: 6px 16px 12px;
+	background-color: var(--background-primary);
+	border-bottom: 1px solid var(--csv-deck-border);
 	touch-action: none;
 }
 
@@ -3016,13 +3602,14 @@ mark.csv-deck-match {
 	height: var(--csv-deck-icon-lg);
 }
 
-.is-mobile .csv-deck-inspector-search {
+.is-mobile .csv-deck-inspector-search-wrap input.csv-deck-inspector-search {
 	height: 36px;
 	font-size: var(--font-ui-medium);
 }
 
 .is-mobile .csv-deck-inspector-content {
 	padding: 12px 14px 16px;
+	background-color: var(--background-primary);
 }
 
 .is-mobile .csv-deck-card-field {
@@ -3036,33 +3623,36 @@ mark.csv-deck-match {
 	height: 30px;
 }
 
-.is-mobile .csv-deck-card-url-btn {
+.is-mobile .csv-deck button.csv-deck-card-url-btn {
+	min-height: 52px;
 	padding: 11px 12px;
 }
 
-.is-mobile .csv-deck-card-pill-picker {
+.is-mobile .csv-deck button.csv-deck-card-pill-picker {
 	min-height: 40px;
 	padding: 6px 12px;
 }
 
 .is-mobile .csv-deck-inspector-footer {
 	padding: 10px 14px max(12px, env(safe-area-inset-bottom));
+	background-color: var(--background-primary);
+	border-top: 1px solid var(--csv-deck-border);
 }
 
-.is-mobile .csv-deck-inspector-step {
-	height: 38px;
+.is-mobile .csv-deck button.csv-deck-inspector-step {
+	height: 36px;
 	padding: 0 14px;
 	font-size: var(--font-ui-small);
-	border-radius: 10px;
+	border-radius: 999px;
 }
 
-.is-mobile .csv-deck-link-chip {
+.is-mobile .csv-deck button.csv-deck-link-chip {
 	height: 30px;
 	padding: 0 10px;
 	font-size: var(--font-ui-smaller);
 }
 
-/* Mobile bottom sheet for the Fields picker. */
+/* Mobile bottom sheet for the Fields picker and Filter builder. */
 .is-mobile .csv-deck-popover {
 	left: 0 !important;
 	right: 0 !important;
@@ -3070,13 +3660,16 @@ mark.csv-deck-match {
 	bottom: 0 !important;
 	width: 100% !important;
 	max-height: 75%;
-	border-radius: 16px 16px 0 0;
+	border-top: 1px solid var(--csv-deck-border);
+	border-radius: 20px 20px 0 0;
 	border-bottom: none;
+	overflow: hidden;
+	box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.12);
 	padding-bottom: max(12px, env(safe-area-inset-bottom));
 	animation: csv-deck-sheet-up 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.is-mobile .csv-deck-popover-search {
+.is-mobile .csv-deck-popover-search-wrap input.csv-deck-popover-search {
 	height: 38px;
 	font-size: var(--font-ui-medium);
 }
@@ -3119,7 +3712,7 @@ mark.csv-deck-match {
 	height: 34px;
 }
 
-.is-mobile .csv-deck-filter-add-btn {
+.is-mobile .csv-deck button.csv-deck-filter-add-btn {
 	height: 36px;
 	padding: 0 12px;
 	font-size: var(--font-ui-small);
@@ -3363,6 +3956,8 @@ mark.csv-deck-match {
 	.csv-deck-create-pill-btn,
 	.csv-deck-board-card,
 	.csv-deck-board-lane,
+	.csv-deck .svg-icon,
+	.svg-icon .cd-duo,
 	.csv-deck-pill-btn,
 	.csv-deck-card-field {
 		animation: none !important;

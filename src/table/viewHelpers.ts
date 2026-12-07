@@ -20,15 +20,15 @@ const COMPACT_DENSITY: DensitySpec = {
 	id: 'compact',
 	label: 'Short (1 line)',
 	lines: 1,
-	desktopHeight: 30,
-	mobileHeight: 40,
+	desktopHeight: 36,
+	mobileHeight: 42,
 };
 
 export const ROW_DENSITIES: readonly DensitySpec[] = [
 	COMPACT_DENSITY,
-	{ id: 'medium', label: 'Medium (2 lines)', lines: 2, desktopHeight: 54, mobileHeight: 64 },
-	{ id: 'tall', label: 'Tall (4 lines)', lines: 4, desktopHeight: 88, mobileHeight: 98 },
-	{ id: 'extra', label: 'Extra tall (6 lines)', lines: 6, desktopHeight: 124, mobileHeight: 136 },
+	{ id: 'medium', label: 'Medium (2 lines)', lines: 2, desktopHeight: 58, mobileHeight: 66 },
+	{ id: 'tall', label: 'Tall (4 lines)', lines: 4, desktopHeight: 92, mobileHeight: 100 },
+	{ id: 'extra', label: 'Extra tall (6 lines)', lines: 6, desktopHeight: 128, mobileHeight: 138 },
 ];
 
 export function densitySpec(density: RowDensity): DensitySpec {
@@ -365,4 +365,122 @@ export function pickBoardColumn(
 	}
 
 	return bestCandidate ?? editable[0] ?? model.columns[0] ?? null;
+}
+
+export type WikilinkRun =
+	| { kind: 'text'; text: string }
+	| { kind: 'wikilink'; raw: string; target: string; label: string };
+
+/** Splits cell text into alternating plain text and `[[wikilink]]` segments. */
+export function splitWikilinkRuns(text: string): WikilinkRun[] {
+	if (!text.includes('[[')) return text ? [{ kind: 'text', text }] : [];
+	const runs: WikilinkRun[] = [];
+	const pattern = /\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]/g;
+	let cursor = 0;
+	let match: RegExpExecArray | null;
+	while ((match = pattern.exec(text)) !== null) {
+		const target = match[1]?.trim() ?? '';
+		if (!target) continue;
+		if (match.index > cursor) {
+			runs.push({ kind: 'text', text: text.slice(cursor, match.index) });
+		}
+		const label = match[2]?.trim() || target;
+		runs.push({ kind: 'wikilink', raw: match[0], target, label });
+		cursor = match.index + match[0].length;
+	}
+	if (cursor < text.length) {
+		runs.push({ kind: 'text', text: text.slice(cursor) });
+	}
+	return runs;
+}
+
+/**
+ * Detects an unfinished `[[query` immediately before the cursor position so
+ * editors can offer live Vault note autocomplete.
+ */
+export function activeWikilinkQuery(text: string, cursor: number): { start: number; query: string } | null {
+	const before = text.slice(0, Math.max(0, Math.min(cursor, text.length)));
+	const open = before.lastIndexOf('[[');
+	if (open < 0) return null;
+	const after = before.slice(open + 2);
+	if (after.includes(']]') || after.includes('\n') || after.includes('[')) return null;
+	return { start: open, query: after };
+}
+
+export interface NoteCandidate {
+	basename: string;
+	path: string;
+}
+
+/** Ranks Vault notes for `[[` autocomplete: exact/prefix basename first, then substring, then path. */
+export function matchNoteFiles<T extends NoteCandidate>(files: readonly T[], query: string, limit = 24): T[] {
+	const needle = query.trim().toLowerCase();
+	if (!needle) return files.slice(0, limit);
+
+	const exact: T[] = [];
+	const prefix: T[] = [];
+	const baseContains: T[] = [];
+	const pathContains: T[] = [];
+
+	for (const file of files) {
+		const base = file.basename.toLowerCase();
+		if (base === needle) exact.push(file);
+		else if (base.startsWith(needle)) prefix.push(file);
+		else if (base.includes(needle)) baseContains.push(file);
+		else if (file.path.toLowerCase().includes(needle)) pathContains.push(file);
+	}
+
+	return [...exact, ...prefix, ...baseContains, ...pathContains].slice(0, limit);
+}
+
+/** Extracts a `[[wikilink]]` when a note is dragged from Obsidian's File Explorer. */
+export function wikilinkFromDropText(raw: string): string | null {
+	const trimmed = raw.trim();
+	if (!trimmed) return null;
+	if (/^\[\[[^\]]+\]\]$/.test(trimmed)) return trimmed;
+	if (trimmed.startsWith('obsidian://open')) {
+		try {
+			const url = new URL(trimmed);
+			const fileParam = url.searchParams.get('file');
+			if (fileParam) {
+				const decoded = decodeURIComponent(fileParam);
+				const base = decoded.split('/').pop() ?? decoded;
+				const clean = base.replace(/\.md$/i, '').trim();
+				if (clean) return `[[${clean}]]`;
+			}
+		} catch {
+			return null;
+		}
+	}
+	return null;
+}
+
+export interface ImageRef {
+	kind: 'url' | 'vault';
+	target: string;
+}
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i;
+
+/** Recognizes direct image URLs or Obsidian `![[image.png]]` / `[[image.png]]` references. */
+export function detectImageRef(value: string): ImageRef | null {
+	const trimmed = value.trim();
+	if (!trimmed) return null;
+
+	const embedMatch = /^!?\[\[([^\]|]+?)(?:\|[^\]]*)?\]\]$/.exec(trimmed);
+	if (embedMatch?.[1]) {
+		const target = embedMatch[1].trim();
+		if (IMAGE_EXT_RE.test(target)) return { kind: 'vault', target };
+		return null;
+	}
+
+	if (/^https?:\/\/\S+$/i.test(trimmed)) {
+		try {
+			const parsed = new URL(trimmed);
+			if (IMAGE_EXT_RE.test(parsed.pathname)) return { kind: 'url', target: trimmed };
+		} catch {
+			return null;
+		}
+	}
+	return null;
 }

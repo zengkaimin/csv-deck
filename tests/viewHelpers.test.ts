@@ -4,18 +4,23 @@ import { describe, test } from 'node:test';
 import { parseCsv } from '../src/csv/parse.ts';
 import {
 	PILL_TONES,
+	activeWikilinkQuery,
 	autoFitColumnWidth,
 	buildGroupedDisplay,
 	buildGroups,
 	densitySpec,
+	detectImageRef,
 	extractLinks,
+	matchNoteFiles,
 	pickBoardColumn,
 	pillTone,
 	rowWindow,
 	splitHighlight,
+	splitWikilinkRuns,
 	summarizeSelection,
 	viewportHeight,
 	visibleColumnsOf,
+	wikilinkFromDropText,
 } from '../src/table/viewHelpers.ts';
 import { buildModel, emptyViewState } from '../src/table/viewModel.ts';
 
@@ -219,5 +224,58 @@ describe('pickBoardColumn', () => {
 		assert.equal(pickBoardColumn(model, new Set(), 'owner')?.key, 'owner');
 		assert.equal(pickBoardColumn(model, new Set(['status']), null)?.key, 'status');
 		assert.equal(pickBoardColumn(model, new Set(), null)?.key, 'status');
+	});
+});
+
+describe('wikilink helpers', () => {
+	test('splitWikilinkRuns tokenizes text and [[target|alias]] segments', () => {
+		assert.deepEqual(splitWikilinkRuns('See [[Alpha]] and [[Beta|Second]]!'), [
+			{ kind: 'text', text: 'See ' },
+			{ kind: 'wikilink', raw: '[[Alpha]]', target: 'Alpha', label: 'Alpha' },
+			{ kind: 'text', text: ' and ' },
+			{ kind: 'wikilink', raw: '[[Beta|Second]]', target: 'Beta', label: 'Second' },
+			{ kind: 'text', text: '!' },
+		]);
+		assert.deepEqual(splitWikilinkRuns('plain'), [{ kind: 'text', text: 'plain' }]);
+	});
+
+	test('activeWikilinkQuery detects open [[ before caret and ignores closed or multiline spans', () => {
+		assert.deepEqual(activeWikilinkQuery('Ref [[proj', 10), { start: 4, query: 'proj' });
+		assert.deepEqual(activeWikilinkQuery('[[', 2), { start: 0, query: '' });
+		assert.equal(activeWikilinkQuery('[[Done]] next', 13), null);
+		assert.equal(activeWikilinkQuery('[[line1\nline2', 13), null);
+	});
+
+	test('matchNoteFiles ranks exact and prefix basename matches ahead of path matches', () => {
+		const notes = [
+			{ basename: 'Overview', path: 'projects/plan/Overview.md' },
+			{ basename: 'Plan 2026', path: 'Plan 2026.md' },
+			{ basename: 'Plan', path: 'Plan.md' },
+			{ basename: 'Weekly Plan', path: 'Weekly Plan.md' },
+		];
+		const ranked = matchNoteFiles(notes, 'plan').map((n) => n.basename);
+		assert.deepEqual(ranked, ['Plan', 'Plan 2026', 'Weekly Plan', 'Overview']);
+	});
+
+	test('wikilinkFromDropText parses Obsidian File Explorer drag URIs and raw wikilinks', () => {
+		assert.equal(
+			wikilinkFromDropText('obsidian://open?vault=MyVault&file=2-Areas%2F%E9%9C%80%E6%B1%82%E8%AF%8D%E6%A0%B9.md'),
+			'[[需求词根]]',
+		);
+		assert.equal(wikilinkFromDropText('[[Project Plan]]'), '[[Project Plan]]');
+		assert.equal(wikilinkFromDropText('https://example.com'), null);
+	});
+});
+
+describe('detectImageRef', () => {
+	test('detects direct image URLs and vault image embeds while ignoring non-images', () => {
+		assert.deepEqual(detectImageRef('https://cdn.example.com/hero.webp?w=800'), {
+			kind: 'url',
+			target: 'https://cdn.example.com/hero.webp?w=800',
+		});
+		assert.deepEqual(detectImageRef('![[cover.png|300]]'), { kind: 'vault', target: 'cover.png' });
+		assert.deepEqual(detectImageRef('[[photo.jpg]]'), { kind: 'vault', target: 'photo.jpg' });
+		assert.equal(detectImageRef('[[Regular Note]]'), null);
+		assert.equal(detectImageRef('https://trends.google.com/trends/explore'), null);
 	});
 });

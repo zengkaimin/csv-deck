@@ -1,7 +1,7 @@
 import type { App } from 'obsidian';
 import { Modal, Setting } from 'obsidian';
 
-import { t } from '../i18n.ts';
+import { columnTypeLabel, t } from '../i18n.ts';
 import { parseBoolean } from '../csv/types.ts';
 import { toggleBooleanText } from './inspectorModel.ts';
 import { pillTone } from './viewHelpers.ts';
@@ -68,7 +68,7 @@ class CreateRowModal extends Modal {
 			});
 			if (!column.name) label.addClass('is-unnamed');
 			if (column.type !== 'text') {
-				head.createSpan({ cls: 'csv-deck-card-badge', text: column.type });
+				head.createSpan({ cls: 'csv-deck-card-badge', text: columnTypeLabel(column.type) });
 			}
 
 			const current = this.values[column.index] ?? '';

@@ -3,6 +3,7 @@ import { Platform, setIcon } from 'obsidian';
 
 import type { MessageKey } from '../i18n.ts';
 import { t } from '../i18n.ts';
+import { ICONS } from '../icons.ts';
 import type { FilterOperator } from './filterBuilderModel.ts';
 import {
 	FILTER_OPERATORS,
@@ -37,6 +38,7 @@ export interface FilterBuilderHost {
 	onApplyFilter(columnKey: string, expression: string): void;
 	onClearAll(): void;
 	onToggleHeaderRow(): void;
+	onExportFiltered?(): void;
 	onClose?(): void;
 }
 
@@ -56,6 +58,7 @@ export class FilterBuilder {
 	private el: HTMLElement | null = null;
 	private listEl: HTMLElement | null = null;
 	private headerToggleEl: HTMLInputElement | null = null;
+	private exportBtnEl: HTMLButtonElement | null = null;
 	private anchorEl: HTMLElement | null = null;
 
 	private columns: readonly Column[] = [];
@@ -144,7 +147,7 @@ export class FilterBuilder {
 				cls: 'clickable-icon csv-deck-popover-close',
 				attr: { type: 'button', 'aria-label': t('close') },
 			});
-			setIcon(closeBtn, 'lucide-x');
+			setIcon(closeBtn, ICONS.close);
 			closeBtn.addEventListener('click', () => this.close());
 		}
 
@@ -157,10 +160,26 @@ export class FilterBuilder {
 			attr: { type: 'button' },
 		});
 		const addIcon = addBtn.createSpan({ cls: 'csv-deck-filter-add-icon' });
-		setIcon(addIcon, 'lucide-plus');
+		setIcon(addIcon, ICONS.plus);
 		addBtn.createSpan({ text: t('addFilter') });
 		addBtn.disabled = columns.length === 0;
 		addBtn.addEventListener('click', () => this.addDraftRow());
+
+		if (this.host.onExportFiltered) {
+			const exportBtn = footer.createEl('button', {
+				cls: 'csv-deck-filter-add-btn csv-deck-filter-export-btn',
+				attr: { type: 'button' },
+			});
+			const exportIcon = exportBtn.createSpan({ cls: 'csv-deck-filter-add-icon' });
+			setIcon(exportIcon, ICONS.table);
+			exportBtn.createSpan({ text: t('exportCsvShort') });
+			exportBtn.addEventListener('click', () => {
+				this.close();
+				this.host.onExportFiltered?.();
+			});
+			this.exportBtnEl = exportBtn;
+			this.syncExportVisibility();
+		}
 
 		const headerToggleLabel = footer.createEl('label', { cls: 'csv-deck-filter-row-toggle' });
 		const check = headerToggleLabel.createEl('input', { attr: { type: 'checkbox' } });
@@ -195,8 +214,18 @@ export class FilterBuilder {
 		this.el = null;
 		this.listEl = null;
 		this.headerToggleEl = null;
+		this.exportBtnEl = null;
 		this.anchorEl = null;
 		this.host.onClose?.();
+	}
+
+	private syncExportVisibility(): void {
+		if (!this.exportBtnEl) return;
+		const hasActive = this.drafts.some((draft) => {
+			if (draft.rawMode) return draft.rawExpression.trim() !== '';
+			return !operatorNeedsValue(draft.operator) || draft.value.trim() !== '';
+		});
+		this.exportBtnEl.toggleClass('is-hidden', !hasActive);
 	}
 
 	private buildDrafts(columns: readonly Column[], filters: Record<string, string>): DraftRow[] {
@@ -250,6 +279,7 @@ export class FilterBuilder {
 			? draft.rawExpression.trim()
 			: composeFilterExpression(draft.operator, draft.value);
 		this.host.onApplyFilter(draft.columnKey, expr);
+		this.syncExportVisibility();
 	}
 
 	private renderList(): void {
@@ -259,14 +289,16 @@ export class FilterBuilder {
 
 		if (this.drafts.length === 0) {
 			list.createDiv({ cls: 'csv-deck-popover-empty', text: t('noFiltersYet') });
+			this.syncExportVisibility();
 			return;
 		}
+		this.syncExportVisibility();
 
 		for (const draft of this.drafts) {
 			const row = list.createDiv({ cls: 'csv-deck-filter-row-card' });
 
 			// Column dropdown
-			const colSelect = row.createEl('select', { cls: 'csv-deck-filter-select is-col' });
+			const colSelect = row.createEl('select', { cls: 'dropdown csv-deck-filter-select is-col' });
 			for (const column of this.columns) {
 				const opt = colSelect.createEl('option', {
 					text: column.name || `Column ${column.index + 1}`,
@@ -296,7 +328,7 @@ export class FilterBuilder {
 				});
 			} else {
 				// Operator dropdown
-				const opSelect = row.createEl('select', { cls: 'csv-deck-filter-select is-op' });
+				const opSelect = row.createEl('select', { cls: 'dropdown csv-deck-filter-select is-op' });
 				for (const op of FILTER_OPERATORS) {
 					const opt = opSelect.createEl('option', {
 						text: t(OPERATOR_LABELS[op]),
@@ -332,7 +364,7 @@ export class FilterBuilder {
 				cls: 'clickable-icon csv-deck-filter-remove',
 				attr: { type: 'button', 'aria-label': t('clear') },
 			});
-			setIcon(removeBtn, 'lucide-x');
+			setIcon(removeBtn, ICONS.close);
 			removeBtn.addEventListener('click', () => {
 				const removedKey = draft.columnKey;
 				this.drafts = this.drafts.filter((item) => item.id !== draft.id);

@@ -2,6 +2,7 @@ import type { Component } from 'obsidian';
 import { Menu, Notice, setIcon, setTooltip } from 'obsidian';
 
 import { t } from '../i18n.ts';
+import { ICONS } from '../icons.ts';
 import { isUrl } from './fields.ts';
 import { appendHighlighted } from './inspector.ts';
 import type { RowGroup } from './viewHelpers.ts';
@@ -40,6 +41,7 @@ export class BoardView {
 
 	private model: TableModel | null = null;
 	private boardColumn: Column | null = null;
+	private orderedRows: number[] = [];
 	private draggedRow: number | null = null;
 
 	constructor(workspaceEl: HTMLElement, host: BoardHost) {
@@ -70,6 +72,7 @@ export class BoardView {
 		}
 
 		this.lanesEl.empty();
+		this.orderedRows = [];
 
 		if (!boardCol || model.columns.length === 0) {
 			this.lanesEl.createDiv({ cls: 'csv-deck-gallery-empty', text: t('boardNoColumns') });
@@ -81,6 +84,10 @@ export class BoardView {
 		if (groups.length === 0) {
 			this.lanesEl.createDiv({ cls: 'csv-deck-gallery-empty', text: t('noRowsMatch') });
 			return;
+		}
+
+		for (const group of groups) {
+			for (const rowIndex of group.rows) this.orderedRows.push(rowIndex);
 		}
 
 		const visibleCols = visibleColumnsOf(model.columns, state.hidden);
@@ -100,6 +107,25 @@ export class BoardView {
 		}
 	}
 
+	rowOrder(): number[] {
+		return this.orderedRows;
+	}
+
+	scrollCardIntoView(rowIndex: number): void {
+		const card = this.lanesEl.querySelector<HTMLElement>(`.csv-deck-board-card[data-row="${rowIndex}"]`);
+		card?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	}
+
+	focusCard(rowIndex: number | null): void {
+		const card =
+			(rowIndex !== null
+				? this.lanesEl.querySelector<HTMLElement>(`.csv-deck-board-card[data-row="${rowIndex}"]`)
+				: null) ?? this.lanesEl.querySelector<HTMLElement>('.csv-deck-board-card');
+		if (!card) return;
+		card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+		card.focus({ preventScroll: true });
+	}
+
 	destroy(): void {
 		this.containerEl.remove();
 	}
@@ -114,7 +140,7 @@ export class BoardView {
 		});
 		this.colLabelEl = this.colBtnEl.createSpan({ cls: 'csv-deck-board-col-label' });
 		const chev = this.colBtnEl.createSpan({ cls: 'csv-deck-board-col-chevron' });
-		setIcon(chev, 'lucide-chevron-down');
+		setIcon(chev, ICONS.chevronDown);
 		this.host.component.registerDomEvent(this.colBtnEl, 'click', (event: MouseEvent) => {
 			this.openColumnMenu(event);
 		});
@@ -167,7 +193,7 @@ export class BoardView {
 				cls: 'clickable-icon csv-deck-board-lane-add',
 				attr: { type: 'button', 'aria-label': t('boardAddCard') },
 			});
-			setIcon(addBtn, 'lucide-plus');
+			setIcon(addBtn, ICONS.plus);
 			setTooltip(addBtn, t('boardAddCard'));
 			addBtn.addEventListener('click', (event) => {
 				event.stopPropagation();
@@ -252,7 +278,7 @@ export class BoardView {
 					const textSpan = link.createSpan({ cls: 'csv-deck-gallery-url-text' });
 					appendHighlighted(textSpan, shortenUrl(url), searchQuery);
 					const iconSpan = link.createSpan({ cls: 'csv-deck-gallery-url-icon' });
-					setIcon(iconSpan, 'lucide-external-link');
+					setIcon(iconSpan, ICONS.external);
 				} else {
 					appendHighlighted(valEl, value, searchQuery);
 				}
@@ -281,14 +307,73 @@ export class BoardView {
 		});
 
 		component.registerDomEvent(this.lanesEl, 'keydown', (event: KeyboardEvent) => {
-			if (event.key !== 'Enter' && event.key !== ' ') return;
+			if (event.metaKey || event.ctrlKey || event.altKey) return;
 			const target = event.target instanceof HTMLElement ? event.target : null;
 			const card = target?.closest<HTMLElement>('.csv-deck-board-card');
 			if (!card) return;
 			const rowIndex = Number(card.dataset['row']);
 			if (!Number.isInteger(rowIndex)) return;
-			event.preventDefault();
-			this.host.onSelectCard(rowIndex);
+
+			if (event.key === 'Enter' || event.key === ' ') {
+				event.preventDefault();
+				this.host.onSelectCard(rowIndex);
+				return;
+			}
+
+			const lane = card.closest<HTMLElement>('.csv-deck-board-lane');
+			if (!lane) return;
+			const lanes = Array.from(this.lanesEl.querySelectorAll<HTMLElement>('.csv-deck-board-lane'));
+			const laneIdx = lanes.indexOf(lane);
+			if (laneIdx < 0) return;
+
+			// Shift + Left/Right moves the card directly to the adjacent swimlane.
+			if (event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+				const boardCol = this.boardColumn;
+				if (!boardCol || boardCol.computed || this.host.readOnly) return;
+				const destLane = lanes[laneIdx + (event.key === 'ArrowRight' ? 1 : -1)];
+				if (!destLane || destLane.dataset['lane'] === undefined) return;
+				event.preventDefault();
+				this.host.onMoveCard(rowIndex, boardCol.index, destLane.dataset['lane']);
+				this.focusCard(rowIndex);
+				return;
+			}
+
+			if (event.shiftKey) return;
+
+			const laneCards = Array.from(lane.querySelectorAll<HTMLElement>('.csv-deck-board-card'));
+			const cardIdx = laneCards.indexOf(card);
+			if (cardIdx < 0) return;
+
+			if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+				const nextIdx =
+					event.key === 'Home'
+						? 0
+						: event.key === 'End'
+							? laneCards.length - 1
+							: Math.max(0, Math.min(laneCards.length - 1, cardIdx + (event.key === 'ArrowDown' ? 1 : -1)));
+				const nextCard = laneCards[nextIdx];
+				if (!nextCard || nextCard === card) return;
+				event.preventDefault();
+				nextCard.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+				nextCard.focus({ preventScroll: true });
+				return;
+			}
+
+			if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+				const dir = event.key === 'ArrowRight' ? 1 : -1;
+				for (let i = laneIdx + dir; i >= 0 && i < lanes.length; i += dir) {
+					const targetLane = lanes[i];
+					if (!targetLane) continue;
+					const targetCards = Array.from(targetLane.querySelectorAll<HTMLElement>('.csv-deck-board-card'));
+					if (targetCards.length === 0) continue;
+					const nextCard = targetCards[Math.min(cardIdx, targetCards.length - 1)];
+					if (!nextCard) continue;
+					event.preventDefault();
+					nextCard.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+					nextCard.focus({ preventScroll: true });
+					return;
+				}
+			}
 		});
 
 		component.registerDomEvent(this.lanesEl, 'contextmenu', (event: MouseEvent) => {

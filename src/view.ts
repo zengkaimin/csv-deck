@@ -1,11 +1,14 @@
-import type { WorkspaceLeaf } from 'obsidian';
+import type { HoverParent, HoverPopover, Menu, WorkspaceLeaf } from 'obsidian';
 import { Notice, Scope, TextFileView, setIcon, setTooltip } from 'obsidian';
 
+import { exportMatrixToCsvFile } from './commands.ts';
 import type { CsvDocument } from './csv/document.ts';
 import { parseCsv } from './csv/parse.ts';
 import { serializeCsv, verifyRoundTrip } from './csv/serialize.ts';
 import { toMatrix } from './csv/model.ts';
 import { History } from './history.ts';
+import { t } from './i18n.ts';
+import { ICONS } from './icons.ts';
 import { toMarkdownTable } from './markdownTable.ts';
 import type { CsvDeckSettings } from './state.ts';
 import { TableGrid } from './table/grid.ts';
@@ -35,9 +38,12 @@ export interface ViewHost {
 	viewStateFor(path: string): ViewState;
 	/** Persist the view state for a path. Never touches the CSV. */
 	saveViewState(path: string, state: ViewState): void;
+	/** Mirrors status bar info into Obsidian's native desktop status bar when this view is active. */
+	updateStatusBar?(view: CsvDeckView, status: { text: string; selection: string | null }): void;
 }
 
-export class CsvDeckView extends TextFileView implements GridHost {
+export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
+	hoverPopover: HoverPopover | null = null;
 	private readonly host: ViewHost;
 	private grid: TableGrid | null = null;
 	private doc: CsvDocument | null = null;
@@ -62,6 +68,7 @@ export class CsvDeckView extends TextFileView implements GridHost {
 	private tableRoot!: HTMLElement;
 	private sourceRoot!: HTMLElement;
 	private sourceToggle: HTMLElement | null = null;
+	private lastStatus: { text: string; selection: string | null } = { text: '', selection: null };
 
 	constructor(leaf: WorkspaceLeaf, host: ViewHost) {
 		super(leaf);
@@ -75,7 +82,7 @@ export class CsvDeckView extends TextFileView implements GridHost {
 	}
 
 	override getIcon(): string {
-		return 'lucide-table';
+		return ICONS.table;
 	}
 
 	override getDisplayText(): string {
@@ -183,10 +190,127 @@ export class CsvDeckView extends TextFileView implements GridHost {
 		this.contentEl.empty();
 	}
 
+	override onPaneMenu(menu: Menu, source: string): void {
+		super.onPaneMenu(menu, source);
+		if (source !== 'more-options' && source !== 'tab-header') return;
+
+		const grid = this.grid;
+		const mode = grid?.currentMode() ?? 'grid';
+
+		menu.addSeparator();
+		menu.addItem((item) =>
+			item
+				.setTitle(t('tableView'))
+				.setIcon(ICONS.table)
+				.setChecked(!this.source && mode === 'grid')
+				.onClick(() => this.setMode('grid')),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t('galleryView'))
+				.setIcon(ICONS.gallery)
+				.setChecked(!this.source && mode === 'gallery')
+				.onClick(() => this.setMode('gallery')),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t('boardView'))
+				.setIcon(ICONS.board)
+				.setChecked(!this.source && mode === 'board')
+				.onClick(() => this.setMode('board')),
+		);
+
+		menu.addSeparator();
+		menu.addItem((item) =>
+			item
+				.setTitle(grid?.isInspectorOpen() ? t('hideInspector') : t('showInspector'))
+				.setIcon(ICONS.panel)
+				.onClick(() => this.toggleInspector()),
+		);
+		if (!this.unsafe) {
+			menu.addItem((item) =>
+				item
+					.setTitle(t('addRow'))
+					.setIcon(ICONS.plus)
+					.onClick(() => this.openAddRow()),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle(t('findAndReplace'))
+					.setIcon(ICONS.search)
+					.onClick(() => void this.openFindReplace()),
+			);
+		}
+		menu.addItem((item) =>
+			item
+				.setTitle(t('jumpToRow'))
+				.setIcon(ICONS.inspect)
+				.onClick(() => this.openJumpToRow()),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t('jumpToColumn'))
+				.setIcon(ICONS.fields)
+				.onClick(() => this.openJumpToColumn()),
+		);
+		if (grid?.hasActiveFilters()) {
+			menu.addItem((item) =>
+				item
+					.setTitle(t('clearFilters'))
+					.setIcon(ICONS.filter)
+					.onClick(() => this.clearFilters()),
+			);
+		}
+		if (grid?.hasActiveSort()) {
+			menu.addItem((item) =>
+				item
+					.setTitle(t('clearSort'))
+					.setIcon(ICONS.sort)
+					.onClick(() => grid.clearSort()),
+			);
+		}
+
+		menu.addSeparator();
+		if (grid?.hasActiveFilters() || grid?.hasActiveSort()) {
+			menu.addItem((item) =>
+				item
+					.setTitle(t('exportFilteredCsv'))
+					.setIcon(ICONS.table)
+					.onClick(() => void this.exportFilteredToCsv()),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle(t('copyFilteredMarkdown'))
+					.setIcon(ICONS.markdown)
+					.onClick(() => void this.copyFilteredAsMarkdown()),
+			);
+		}
+		menu.addItem((item) =>
+			item
+				.setTitle(t('copyAsMarkdown'))
+				.setIcon(ICONS.markdown)
+				.onClick(() => void this.copyAsMarkdown()),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(this.source ? t('backToTable') : t('editAsText'))
+				.setIcon(this.source ? ICONS.table : ICONS.source)
+				.onClick(() => this.toggleSource()),
+		);
+	}
+
 	// -------------------------------------------------------------- GridHost
 
 	get component(): this {
 		return this;
+	}
+
+	get hoverParent(): HoverParent {
+		return this;
+	}
+
+	get hoverSource(): string {
+		return CSV_DECK_VIEW;
 	}
 
 	get settings(): CsvDeckSettings {
@@ -214,13 +338,26 @@ export class CsvDeckView extends TextFileView implements GridHost {
 		this.host.saveViewState(path, this.state);
 	}
 
+	onExportFiltered(): void {
+		void this.exportFilteredToCsv();
+	}
+
+	onStatusChange(status: { text: string; selection: string | null }): void {
+		this.lastStatus = status;
+		this.host.updateStatusBar?.(this, status);
+	}
+
+	getStatusSummary(): { text: string; selection: string | null } {
+		return this.source ? { text: '', selection: null } : this.lastStatus;
+	}
+
 	// --------------------------------------------------------------- actions
 
 	private addActions(): void {
-		this.sourceToggle = this.addAction('lucide-file-code-2', 'Edit as text', () => {
+		this.sourceToggle = this.addAction(ICONS.source, t('editAsText'), () => {
 			this.toggleSource();
 		});
-		this.addAction('lucide-clipboard-copy', 'Copy as a Markdown table', () => {
+		this.addAction(ICONS.markdown, t('copyAsMarkdown'), () => {
 			void this.copyAsMarkdown();
 		});
 		this.updateSourceToggle();
@@ -239,6 +376,58 @@ export class CsvDeckView extends TextFileView implements GridHost {
 			this.applyHistory(this.history.undo());
 			return false;
 		});
+		scope.register(['Mod'], 'f', (event) => {
+			if (this.source) return true;
+			event.preventDefault();
+			this.grid?.focusSearch();
+			return false;
+		});
+		scope.register(['Mod'], 'h', (event) => {
+			if (this.source || this.unsafe) return true;
+			event.preventDefault();
+			void this.openFindReplace();
+			return false;
+		});
+		scope.register(['Mod'], 'g', (event) => {
+			if (this.source) return true;
+			event.preventDefault();
+			this.openJumpToRow();
+			return false;
+		});
+		scope.register(['Mod', 'Shift'], 'g', (event) => {
+			if (this.source) return true;
+			event.preventDefault();
+			this.openJumpToColumn();
+			return false;
+		});
+		scope.register(['Mod'], 'd', (event) => {
+			if (this.source || this.unsafe) return true;
+			if (this.grid?.fillDown()) {
+				event.preventDefault();
+				return false;
+			}
+			return true;
+		});
+		for (const key of ['ArrowDown', 'ArrowUp'] as const) {
+			scope.register([], key, (event) => {
+				if (this.source) return true;
+				const target = event.target instanceof Node ? event.target : null;
+				if (
+					target instanceof HTMLInputElement ||
+					target instanceof HTMLTextAreaElement ||
+					(target instanceof HTMLElement && target.isContentEditable)
+				) {
+					return true;
+				}
+				if (target && this.contentEl.contains(target)) return true;
+				if (target && target !== this.contentEl.doc.body && !this.containerEl.contains(target)) return true;
+				if (this.grid?.focusAndStep(key)) {
+					event.preventDefault();
+					return false;
+				}
+				return true;
+			});
+		}
 		scope.register(['Mod'], 'Enter', () => this.source || !this.grid?.fillShortcut());
 		scope.register(['Mod', 'Shift'], 'z', (event) => {
 			if (this.source || isDirtyCardInput(event.target)) return true;
@@ -250,7 +439,7 @@ export class CsvDeckView extends TextFileView implements GridHost {
 
 	private applyHistory(text: string | null): void {
 		if (text === null) {
-			new Notice('Nothing left to undo in this file.');
+			new Notice(t('nothingToUndo'));
 			return;
 		}
 		this.data = text;
@@ -293,6 +482,12 @@ export class CsvDeckView extends TextFileView implements GridHost {
 		this.tableRoot.toggleClass('is-hidden', this.source);
 		this.sourceRoot.toggleClass('is-hidden', !this.source);
 		this.updateSourceToggle();
+		this.host.updateStatusBar?.(this, this.getStatusSummary());
+	}
+
+	fillDown(): void {
+		if (this.source || this.unsafe) return;
+		this.grid?.fillDown();
 	}
 
 	toggleInspector(): void {
@@ -305,21 +500,83 @@ export class CsvDeckView extends TextFileView implements GridHost {
 		this.grid?.toggleViewMode();
 	}
 
+	setMode(mode: 'grid' | 'gallery' | 'board'): void {
+		if (this.source) this.toggleSource();
+		this.grid?.setMode(mode);
+	}
+
+	openAddRow(): void {
+		if (this.source) this.toggleSource();
+		this.grid?.openAddRow();
+	}
+
+	focusSearch(): void {
+		if (this.source) this.toggleSource();
+		this.grid?.focusSearch();
+	}
+
+	clearFilters(): void {
+		if (this.source) this.toggleSource();
+		this.grid?.clearFilters();
+	}
+
+	async openFindReplace(): Promise<void> {
+		if (this.source) this.toggleSource();
+		await this.grid?.openFindReplace();
+	}
+
+	openJumpToRow(): void {
+		if (this.source) this.toggleSource();
+		this.grid?.openJumpToRow();
+	}
+
+	openJumpToColumn(): void {
+		if (this.source) this.toggleSource();
+		this.grid?.openJumpToColumn();
+	}
+
+	async exportFilteredToCsv(): Promise<void> {
+		if (!this.doc || !this.grid) return;
+		const matrix = this.grid.filteredMatrix(false);
+		if (matrix.length <= 1) {
+			new Notice(t('noRowsMatch'));
+			return;
+		}
+		const folderPath = this.file?.parent?.path ?? '';
+		const base = this.file ? `${this.file.basename}-filtered` : 'filtered';
+		await exportMatrixToCsvFile(this.app, matrix, {
+			folderPath,
+			defaultBaseName: base,
+			dialect: this.doc,
+		});
+	}
+
+	async copyFilteredAsMarkdown(): Promise<void> {
+		if (!this.grid) return;
+		const matrix = this.grid.filteredMatrix(true);
+		if (matrix.length <= 1) {
+			new Notice(t('noRowsMatch'));
+			return;
+		}
+		await navigator.clipboard.writeText(toMarkdownTable(matrix));
+		new Notice(t('copiedMarkdownNotice'));
+	}
+
 	private updateSourceToggle(): void {
 		const button = this.sourceToggle;
 		if (!button) return;
-		setIcon(button, this.source ? 'lucide-table' : 'lucide-file-code-2');
-		setTooltip(button, this.source ? 'Back to the table' : 'Edit as text');
+		setIcon(button, this.source ? ICONS.table : ICONS.source);
+		setTooltip(button, this.source ? t('backToTable') : t('editAsText'));
 		button.toggleClass('is-active', this.source);
 	}
 
-	private async copyAsMarkdown(): Promise<void> {
+	async copyAsMarkdown(): Promise<void> {
 		if (!this.doc || this.doc.rows.length === 0) {
-			new Notice('Nothing to copy.');
+			new Notice(t('fileEmpty'));
 			return;
 		}
 		await navigator.clipboard.writeText(toMarkdownTable(toMatrix(this.doc)));
-		new Notice('Copied as a Markdown table.');
+		new Notice(t('copiedMarkdownNotice'));
 	}
 }
 

@@ -1,5 +1,5 @@
-import type { App, Component } from 'obsidian';
-import { Menu, Notice, Platform, setIcon, setTooltip } from 'obsidian';
+import type { App, Component, HoverParent } from 'obsidian';
+import { Keymap, Menu, Notice, Platform, SearchComponent, setIcon, setTooltip } from 'obsidian';
 
 import type { CsvDocument } from '../csv/document.ts';
 import { cellValue, columnCount } from '../csv/document.ts';
@@ -18,13 +18,24 @@ import {
 import { COLUMN_TYPES } from '../csv/types.ts';
 import type { ColumnType } from '../csv/types.ts';
 import {
+	columnTypeLabel,
+	formatColCount,
+	formatDeleteColumnMessage,
+	formatDeleteRowsMessage,
+	formatDeleteRowsTitle,
 	formatFilterCount,
 	formatHiddenCount,
 	formatMatchCount,
+	formatReplacedNotice,
 	formatRowCount,
+	formatRowsWrittenNotice,
 	formatSortCount,
+	formatWriteSortMessage,
+	summaryMenuLabel,
+	summaryShortLabel,
 	t,
 } from '../i18n.ts';
+import { ICONS } from '../icons.ts';
 import { confirm, formulaPrompt, prompt } from '../modals.ts';
 import type { CsvDeckSettings } from '../state.ts';
 import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH } from '../state.ts';
@@ -36,13 +47,16 @@ import type { BooleanWords } from './fields.ts';
 import { booleanWords, columnOptions, isTicked, isUrl, toggledValue } from './fields.ts';
 import { compileFilter } from './filter.ts';
 import { FilterBuilder } from './filterBuilder.ts';
+import { promptFindReplace } from './findReplaceModal.ts';
 import { GalleryView } from './gallery.ts';
 import { RowInspector, appendHighlighted } from './inspector.ts';
 import { isValidBodyRow, resolveInspectedRow } from './inspectorModel.ts';
+import { openJumpToColumnModal, openJumpToRowModal } from './jumpModal.ts';
+import { NoteSuggest } from './noteSuggest.ts';
 import type { CellRef, CellWrite, RangeArea } from './range.ts';
 import { cellCount, parseTsv, planPaste, rangeArea, toTsv } from './range.ts';
 import type { Summary } from './summary.ts';
-import { NUMERIC_SUMMARIES, SUMMARIES, SUMMARY_NAMES, summarize } from './summary.ts';
+import { NUMERIC_SUMMARIES, SUMMARIES, summarize } from './summary.ts';
 import type { DisplayItem, RowGroup } from './viewHelpers.ts';
 import {
 	ROW_DENSITIES,
@@ -50,11 +64,14 @@ import {
 	buildGroupedDisplay,
 	buildGroups,
 	densitySpec,
+	extractLinks,
 	pillTone,
 	rowWindow,
+	splitWikilinkRuns,
 	summarizeSelection,
 	viewportHeight,
 	visibleColumnsOf,
+	wikilinkFromDropText,
 } from './viewHelpers.ts';
 import type { Column, RowDensity, SortState, TableModel, ViewMode, ViewState } from './viewModel.ts';
 import {
@@ -116,19 +133,12 @@ const LONG_PRESS_MS = 500;
 /** How far it may drift in that time and still be a press rather than a scroll. */
 const LONG_PRESS_SLOP = 10;
 
-/** The whole filter language, in the one place somebody would look for it. */
-const FILTER_HELP = [
-	'Text to look for, or an expression:',
-	'> 80 · >= 80 · < 2026-01-01 · = done · != done',
-	'10..20 · 2026-01-01..2026-06-30 · 80.. · ..80',
-	'is empty · is not empty · /^a.*z$/ · !done',
-	'Join them with and, or, or a comma. Quote a value with one of those in it.',
-].join('\n');
-
 export interface GridHost {
 	readonly app: App;
 	/** The view, so DOM listeners are cleaned up when the tab closes. */
 	readonly component: Component;
+	readonly hoverParent: HoverParent;
+	readonly hoverSource: string;
 	readonly settings: CsvDeckSettings;
 	/** True when the file could not be round-tripped and must not be written. */
 	readonly readOnly: boolean;
@@ -138,6 +148,10 @@ export interface GridHost {
 	onDocumentChange(): void;
 	/** Sort, filters, widths or pinning changed: persist them, write nothing. */
 	onViewStateChange(): void;
+	/** Optional callback to export the currently filtered rows as a new CSV file. */
+	onExportFiltered?(): void;
+	/** Optional callback to mirror status text into Obsidian's native desktop status bar. */
+	onStatusChange?(status: { text: string; selection: string | null }): void;
 }
 
 /** What every row of one body render shares, worked out once for all of them. */
@@ -176,6 +190,7 @@ export class TableGrid {
 	private mobileToolsBtn!: HTMLElement;
 	private mobileToolsBadgeEl!: HTMLElement;
 	private mobileInspectorBtn!: HTMLElement;
+	private searchComp!: SearchComponent;
 	private searchEl!: HTMLInputElement;
 	private searchCountEl!: HTMLElement;
 	/** Airtable-style view bar pills. */
@@ -242,6 +257,8 @@ export class TableGrid {
 	private editing: CellRef | null = null;
 	/** The list of the column's values under the editor, in a column shown as pills. */
 	private suggest: CellSuggest | null = null;
+	/** Live `[[` Vault note autocomplete under the active cell editor. */
+	private noteSuggest: NoteSuggest | null = null;
 	/** Per column, what its values say about editing it; good for one version of the document. */
 	private columnFacts = new Map<number, { version: number; options?: string[]; words?: BooleanWords }>();
 	/** A scroll arrived while a cell was being edited, so the body owes a render. */
@@ -295,6 +312,7 @@ export class TableGrid {
 			ref !== null && doc !== null && isValidBodyRow(doc, ref.row) && ref.column < columnCount(doc) + state.derived.length;
 		const active = keepCursor && fits(this.active) ? this.active : null;
 		const rangeEnd = active && fits(this.rangeEnd) ? this.rangeEnd : null;
+		const docChanged = doc !== this.doc;
 		this.doc = doc;
 		this.state = state;
 		this.docVersion++;
@@ -303,9 +321,11 @@ export class TableGrid {
 		this.stopDrag?.();
 		this.selection.clear();
 		this.anchor = null;
-		if (doc === null) {
+		if (doc === null || (!keepCursor && docChanged)) {
 			this.showInspector = false;
 			this.inspectedRow = null;
+		}
+		if (doc === null) {
 			this.boardMode = false;
 			this.boardColumnKey = null;
 			this.mobileSearchOpen = false;
@@ -313,7 +333,7 @@ export class TableGrid {
 			this.collapsedGroups.clear();
 		}
 		this.gallery.resetPagination();
-		this.searchEl.value = state.search;
+		this.searchComp.setValue(state.search);
 		// A file that was left with summaries on comes back with them showing; one
 		// that was not keeps the extra row out of the way until it is asked for.
 		this.showSummary = Object.keys(state.summaries).length > 0;
@@ -342,6 +362,254 @@ export class TableGrid {
 			this.model.visible[0] ??
 			null;
 		this.inspectRow(target);
+	}
+
+	/** Focuses the search bar (or inspector field search when inside the inspector). */
+	focusSearch(): void {
+		if (this.showInspector && this.inspector.containsFocus()) {
+			this.inspector.focusFieldSearch();
+			return;
+		}
+		if (Platform.isMobile) {
+			this.setMobileSearch(true);
+			return;
+		}
+		this.searchEl.focus();
+		this.searchEl.select();
+	}
+
+	/** Handles an arrow key when focus is on the active leaf shell (not inside a child control). */
+	focusAndStep(key: 'ArrowUp' | 'ArrowDown'): boolean {
+		if (this.fieldPicker.isOpen || this.filterBuilder.isOpen) return false;
+		if (this.showInspector && (this.boardMode || this.state.viewMode === 'gallery' || this.inspector.isExpanded)) {
+			this.inspector.stepBy(key === 'ArrowDown' ? 1 : -1);
+			return true;
+		}
+		if (this.boardMode) {
+			this.board.focusCard(this.inspectedRow ?? this.active?.row ?? null);
+			return true;
+		}
+		if (this.state.viewMode === 'gallery') {
+			this.gallery.focusCard(this.inspectedRow ?? this.active?.row ?? null);
+			return true;
+		}
+		const order = this.visibleRowOrder();
+		const firstCol = this.visibleColumns()[0];
+		if (order.length === 0 || !firstCol) return false;
+		if (this.active) {
+			this.moveActiveRow(this.active.row, key === 'ArrowDown' ? 1 : -1, this.active.column);
+		} else {
+			const row = (this.inspectedRow !== null && order.includes(this.inspectedRow) ? this.inspectedRow : order[0]) ?? order[0];
+			if (row !== undefined) {
+				this.scrollRowIntoView(row);
+				this.scrollColumnIntoView(firstCol.index);
+				this.setActive(row, firstCol.index);
+			}
+		}
+		return true;
+	}
+
+	/** Opens the New Row modal when the file is editable. */
+	openAddRow(): void {
+		if (this.host.readOnly || !this.doc) return;
+		void this.openCreateRowModal();
+	}
+
+	/** Switches directly between table, gallery, and board views. */
+	setMode(mode: 'grid' | 'gallery' | 'board'): void {
+		if (mode === 'board') {
+			this.setBoardMode(true);
+		} else {
+			this.setTableViewMode(mode);
+		}
+		this.focusActiveSurface();
+	}
+
+	currentMode(): 'grid' | 'gallery' | 'board' {
+		if (this.boardMode) return 'board';
+		return this.state.viewMode === 'gallery' ? 'gallery' : 'grid';
+	}
+
+	isInspectorOpen(): boolean {
+		return this.showInspector;
+	}
+
+	hasActiveFilters(): boolean {
+		return this.state.search.trim() !== '' || activeFilters(this.state) > 0;
+	}
+
+	hasActiveSort(): boolean {
+		return this.state.sort.length > 0;
+	}
+
+	clearFilters(): void {
+		if (!this.hasActiveFilters()) return;
+		this.searchComp.setValue('');
+		this.state.search = '';
+		this.clearSessionFilters();
+	}
+
+	clearSort(): void {
+		if (this.state.sort.length === 0) return;
+		this.applySort([]);
+	}
+
+	/**
+	 * Excel/Airtable-style Fill Down (`Cmd/Ctrl+D`):
+	 * - With a multi-row selection, copies the top row's values into every row below.
+	 * - With a single active cell, copies the value from the row directly above it.
+	 */
+	fillDown(): boolean {
+		const doc = this.doc;
+		const active = this.active;
+		if (this.host.readOnly || !doc || !active || this.boardMode || this.state.viewMode !== 'grid') return false;
+		if (this.editor) this.commitEdit();
+
+		const colsByIndex = new Map(this.model.columns.map((column) => [column.index, column]));
+		const area = this.rangeEnd ? this.currentArea() : null;
+		const writes: CellWrite[] = [];
+
+		if (area && area.rows.length > 1) {
+			const sourceRow = area.rows[0];
+			if (sourceRow === undefined) return false;
+			for (const colIndex of area.columns) {
+				const column = colsByIndex.get(colIndex);
+				if (!column || column.computed) continue;
+				const sourceVal = cellValue(doc, sourceRow, colIndex);
+				for (let i = 1; i < area.rows.length; i++) {
+					const targetRow = area.rows[i];
+					if (targetRow !== undefined) writes.push({ row: targetRow, column: colIndex, value: sourceVal });
+				}
+			}
+		} else {
+			const column = colsByIndex.get(active.column);
+			if (!column || column.computed) return false;
+			const order = this.visibleRowOrder();
+			const at = order.indexOf(active.row);
+			if (at <= 0) return false;
+			const aboveRow = order[at - 1];
+			if (aboveRow === undefined) return false;
+			writes.push({ row: active.row, column: active.column, value: cellValue(doc, aboveRow, active.column) });
+		}
+
+		if (writes.length === 0) return false;
+		this.writeCells(writes);
+		return true;
+	}
+
+	/** Opens the Find & Replace modal over editable CSV cells (single undo step). */
+	async openFindReplace(): Promise<void> {
+		const doc = this.doc;
+		if (this.host.readOnly || !doc) return;
+		this.commitPendingEdits();
+
+		const allRows: number[] = [];
+		for (let r = 1; r < doc.rows.length; r++) allRows.push(r);
+		const filteredRows = this.visibleRowOrder();
+		const isFiltered = isFiltering(this.state);
+
+		const result = await promptFindReplace(this.host.app, {
+			doc,
+			columns: this.model.columns,
+			allRows,
+			filteredRows,
+			isFiltered,
+			initialColumnIndex: this.active?.column ?? null,
+			initialFind: this.state.search.trim(),
+		});
+		if (!result || result.writes.length === 0) return;
+
+		this.writeCells(result.writes);
+		new Notice(formatReplacedNotice(result.matchCount, result.cellCount));
+	}
+
+	/** Opens Obsidian's native FuzzySuggestModal to jump straight to any visible row. */
+	openJumpToRow(): void {
+		const order = this.inspectorRowOrder();
+		if (order.length === 0) {
+			new Notice(t('noRowsMatch'));
+			return;
+		}
+		openJumpToRowModal(this.host.app, this.model, order, (rowIndex) => {
+			if (this.boardMode) {
+				this.board.scrollCardIntoView(rowIndex);
+				this.inspectRow(rowIndex);
+				return;
+			}
+			if (this.state.viewMode === 'gallery') {
+				this.gallery.scrollCardIntoView(rowIndex);
+				this.inspectRow(rowIndex);
+				return;
+			}
+			const visible = this.visibleColumns();
+			const targetCol =
+				(this.active && visible.some((col) => col.index === this.active?.column)
+					? this.active.column
+					: visible[0]?.index) ?? 0;
+			this.scrollRowIntoView(rowIndex);
+			this.scrollColumnIntoView(targetCol);
+			this.setActive(rowIndex, targetCol);
+			if (this.showInspector) this.inspectRow(rowIndex);
+		});
+	}
+
+	/** Opens Obsidian's native FuzzySuggestModal to jump straight to any column. */
+	openJumpToColumn(): void {
+		if (this.model.columns.length === 0) {
+			new Notice(t('noColumnsYet'));
+			return;
+		}
+		openJumpToColumnModal(this.host.app, this.model.columns, new Set(this.state.hidden), (column) => {
+			if (this.state.hidden.includes(column.key)) {
+				this.state.hidden = this.state.hidden.filter((key) => key !== column.key);
+				this.host.onViewStateChange();
+			}
+			if (this.boardMode || this.state.viewMode === 'gallery') {
+				this.boardMode = false;
+				this.state.viewMode = 'grid';
+				this.host.onViewStateChange();
+			}
+			this.render();
+			const order = this.visibleRowOrder();
+			const targetRow =
+				(this.active && order.includes(this.active.row) ? this.active.row : order[0]) ?? null;
+			this.scrollColumnIntoView(column.index);
+			if (targetRow !== null) {
+				this.scrollRowIntoView(targetRow);
+				this.setActive(targetRow, column.index);
+			} else {
+				this.scrollEl.focus({ preventScroll: true });
+			}
+		});
+	}
+
+	/**
+	 * Builds a matrix (header + filtered/sorted body rows) for exporting or copying.
+	 * When `visibleColumnsOnly` is true, hidden columns are omitted (great for Markdown).
+	 * When false, all file columns are exported so the resulting CSV keeps full data.
+	 */
+	filteredMatrix(visibleColumnsOnly: boolean): string[][] {
+		const cols = visibleColumnsOnly
+			? this.visibleColumns()
+			: this.model.columns.filter((column) => !column.computed);
+		if (cols.length === 0) return [];
+		const rows: string[][] = [cols.map((column) => column.name)];
+		const order = this.inspectorRowOrder();
+		for (const rowIndex of order) {
+			rows.push(cols.map((column) => this.model.values.text(rowIndex, column)));
+		}
+		return rows;
+	}
+
+	/** Moves keyboard focus to the currently visible view (table, gallery, or board). */
+	private focusActiveSurface(): void {
+		if (this.boardMode) {
+			this.board.focusCard(this.inspectedRow ?? this.active?.row ?? null);
+		} else if (this.state.viewMode === 'gallery') {
+			this.gallery.focusCard(this.inspectedRow ?? this.active?.row ?? null);
+		} else {
+			this.scrollEl.focus({ preventScroll: true });
+		}
 	}
 
 	/** Flushes any in-progress edit in either the grid or the row card inspector. */
@@ -500,7 +768,7 @@ export class TableGrid {
 		const validKeys = new Set(this.model.columns.map((column) => column.key));
 		const hiddenCount = this.state.hidden.filter((key) => validKeys.has(key)).length;
 		this.fieldsEl.toggleClass('is-active', hiddenCount > 0);
-		setIcon(this.fieldsIconEl, hiddenCount > 0 ? 'lucide-eye-off' : 'lucide-columns-2');
+		setIcon(this.fieldsIconEl, hiddenCount > 0 ? ICONS.eyeOff : ICONS.fields);
 		this.fieldsLabelEl.setText(hiddenCount > 0 ? formatHiddenCount(hiddenCount) : t('fields'));
 		setTooltip(
 			this.fieldsEl,
@@ -575,13 +843,13 @@ export class TableGrid {
 		const primary = this.toolbarEl.createDiv({ cls: 'csv-deck-toolbar-primary' });
 
 		const viewSwitch = primary.createDiv({ cls: 'csv-deck-view-switch' });
-		this.gridModeBtn = this.iconButton(viewSwitch, 'lucide-table-2', t('tableView'), () => {
+		this.gridModeBtn = this.iconButton(viewSwitch, ICONS.table, t('tableView'), () => {
 			this.setTableViewMode('grid');
 		});
-		this.galleryModeBtn = this.iconButton(viewSwitch, 'lucide-layout-grid', t('galleryView'), () => {
+		this.galleryModeBtn = this.iconButton(viewSwitch, ICONS.gallery, t('galleryView'), () => {
 			this.setTableViewMode('gallery');
 		});
-		this.boardModeBtn = this.iconButton(viewSwitch, 'lucide-kanban', t('boardView'), () => {
+		this.boardModeBtn = this.iconButton(viewSwitch, ICONS.board, t('boardView'), () => {
 			this.setBoardMode(true);
 		});
 
@@ -599,32 +867,53 @@ export class TableGrid {
 			cls: 'clickable-icon csv-deck-search-close',
 			attr: { type: 'button', 'aria-label': t('closeSearch') },
 		});
-		setIcon(searchClose, 'lucide-arrow-left');
+		setIcon(searchClose, ICONS.arrowLeft);
 		component.registerDomEvent(searchClose, 'click', () => {
 			this.setMobileSearch(false);
 		});
 
-		this.searchEl = searchWrap.createEl('input', {
-			cls: 'csv-deck-search',
-			attr: { type: 'search', placeholder: t('searchPlaceholder'), enterkeyhint: 'search' },
-		});
-		this.searchCountEl = searchWrap.createSpan({ cls: 'csv-deck-search-count is-hidden' });
-		component.registerDomEvent(this.searchEl, 'input', () => {
-			this.state.search = this.searchEl.value;
+		this.searchComp = new SearchComponent(searchWrap);
+		this.searchComp.inputEl.parentElement?.addClass('csv-deck-search-native');
+		this.searchComp.setPlaceholder(t('searchPlaceholder'));
+		this.searchComp.onChange((value) => {
+			if (this.state.search === value) return;
+			this.state.search = value;
 			this.gallery.resetPagination();
 			// Not persisted — see state.ts. A search is a question, not a setting.
 			this.renderRows();
 		});
+		this.searchEl = this.searchComp.inputEl;
+		this.searchEl.addClass('csv-deck-search');
+		this.searchEl.setAttr('enterkeyhint', 'search');
+		this.searchCountEl = searchWrap.createSpan({ cls: 'csv-deck-search-count is-hidden' });
 		component.registerDomEvent(this.searchEl, 'keydown', (event: KeyboardEvent) => {
-			if (!Platform.isMobile) return;
-			if (event.key === 'Escape' || event.key === 'Enter') {
+			if (Platform.isMobile) {
+				if (event.key === 'Escape' || event.key === 'Enter') {
+					event.preventDefault();
+					this.setMobileSearch(false);
+				}
+				return;
+			}
+			if (event.key === 'Escape') {
 				event.preventDefault();
-				this.setMobileSearch(false);
+				if (this.searchEl.value !== '') {
+					this.searchComp.setValue('');
+					this.state.search = '';
+					this.gallery.resetPagination();
+					this.renderRows();
+					return;
+				}
+				this.focusActiveSurface();
+				return;
+			}
+			if (event.key === 'Enter' || event.key === 'ArrowDown') {
+				event.preventDefault();
+				this.jumpToFirstVisibleRow();
 			}
 		});
 
 		const mobileTriggers = primary.createDiv({ cls: 'csv-deck-mobile-triggers' });
-		this.mobileSearchBtn = this.iconButton(mobileTriggers, 'lucide-search', t('search'), () => {
+		this.mobileSearchBtn = this.iconButton(mobileTriggers, ICONS.search, t('search'), () => {
 			this.setMobileSearch(true);
 		});
 
@@ -632,7 +921,7 @@ export class TableGrid {
 			cls: 'clickable-icon csv-deck-action csv-deck-mobile-tools-btn',
 			attr: { type: 'button', 'aria-label': t('viewTools') },
 		});
-		setIcon(toolsBtn.createSpan({ cls: 'csv-deck-mobile-tools-icon' }), 'lucide-sliders-horizontal');
+		setIcon(toolsBtn.createSpan({ cls: 'csv-deck-mobile-tools-icon' }), ICONS.sliders);
 		this.mobileToolsBadgeEl = toolsBtn.createSpan({ cls: 'csv-deck-mobile-badge is-hidden' });
 		setTooltip(toolsBtn, t('viewTools'));
 		component.registerDomEvent(toolsBtn, 'click', () => {
@@ -640,13 +929,13 @@ export class TableGrid {
 		});
 		this.mobileToolsBtn = toolsBtn;
 
-		this.mobileInspectorBtn = this.iconButton(mobileTriggers, 'lucide-panel-right', t('rowDetails'), () => {
+		this.mobileInspectorBtn = this.iconButton(mobileTriggers, ICONS.panel, t('rowDetails'), () => {
 			this.toggleInspector();
 		});
 
 		const strip = this.toolbarEl.createDiv({ cls: 'csv-deck-toolbar-strip' });
 
-		const fields = this.pillButton(strip, 'lucide-columns-2', t('fields'), () => {
+		const fields = this.pillButton(strip, ICONS.fields, t('fields'), () => {
 			this.filterBuilder.close();
 			this.fieldPicker.toggle(this.fieldsEl, this.model.columns, this.state.hidden);
 		});
@@ -654,7 +943,7 @@ export class TableGrid {
 		this.fieldsIconEl = fields.icon;
 		this.fieldsLabelEl = fields.label;
 
-		const filter = this.pillButton(strip, 'lucide-list-filter', t('filter'), () => {
+		const filter = this.pillButton(strip, ICONS.filter, t('filter'), () => {
 			this.fieldPicker.close();
 			this.filterBuilder.toggle(this.filterEl, this.model.columns, this.state.filters, this.showFilters);
 			this.renderFilterButton();
@@ -662,38 +951,39 @@ export class TableGrid {
 		this.filterEl = filter.button;
 		this.filterLabelEl = filter.label;
 
-		const group = this.pillButton(strip, 'lucide-layers', t('group'), (event) => {
+		const group = this.pillButton(strip, ICONS.group, t('group'), (event) => {
 			this.groupMenu(event);
 		});
 		this.groupEl = group.button;
 		this.groupLabelEl = group.label;
 
-		const sort = this.pillButton(strip, 'lucide-arrow-up-down', t('sort'), (event) => {
+		const sort = this.pillButton(strip, ICONS.sort, t('sort'), (event) => {
 			this.sortMenu(event);
 		});
 		this.sortEl = sort.button;
 		this.sortLabelEl = sort.label;
 
-		this.densityEl = this.iconButton(strip, 'lucide-rows-3', t('rowHeight'), (event) => {
+		this.densityEl = this.iconButton(strip, ICONS.density, t('rowHeight'), (event) => {
 			this.densityMenu(event);
 		});
 
 		strip.createDiv({ cls: 'csv-deck-toolbar-sep' });
 
-		this.iconButton(strip, 'lucide-plus', t('addRow'), () => {
+		const addRowBtn = this.iconButton(strip, ICONS.plus, t('addRow'), () => {
 			void this.openCreateRowModal();
 		});
-		this.iconButton(strip, 'lucide-columns-3', t('addColumn'), () => {
+		addRowBtn.addClass('csv-deck-add-row-btn');
+		this.iconButton(strip, ICONS.addCol, t('addColumn'), () => {
 			void this.addColumnAtEnd();
 		});
-		this.iconButton(strip, 'lucide-calculator', t('addDerived'), () => {
+		this.iconButton(strip, ICONS.formula, t('addDerived'), () => {
 			void this.addDerivedColumn();
 		});
-		this.summaryBtn = this.iconButton(strip, 'lucide-sigma', t('summaryToggle'), () => {
+		this.summaryBtn = this.iconButton(strip, ICONS.sigma, t('summaryToggle'), () => {
 			this.showSummary = !this.showSummary;
 			this.render();
 		});
-		this.inspectorBtn = this.iconButton(strip, 'lucide-panel-right', t('showInspector'), () => {
+		this.inspectorBtn = this.iconButton(strip, ICONS.panel, t('showInspector'), () => {
 			this.toggleInspector();
 		});
 		this.inspectorBtn.addClass('csv-deck-strip-inspector');
@@ -703,7 +993,7 @@ export class TableGrid {
 		// present when a sort is on, and appearing at the end means none of the
 		// buttons beside it move when it does.
 		this.writeSortEl = strip.createEl('button', { cls: 'csv-deck-write-sort is-hidden', attr: { type: 'button' } });
-		setIcon(this.writeSortEl.createSpan({ cls: 'csv-deck-write-sort-icon' }), 'lucide-arrow-down-narrow-wide');
+		setIcon(this.writeSortEl.createSpan({ cls: 'csv-deck-write-sort-icon' }), ICONS.writeSort);
 		this.writeSortEl.createSpan({ text: t('writeOrder') });
 		setTooltip(this.writeSortEl, t('writeOrderTip'));
 		component.registerDomEvent(this.writeSortEl, 'click', () => void this.writeSortToFile());
@@ -726,9 +1016,13 @@ export class TableGrid {
 		this.emptyEl = this.scrollEl.createDiv({ cls: 'csv-deck-empty' });
 
 		this.gallery = new GalleryView(this.workspaceEl, {
+			app: host.app,
 			component,
 			get readOnly() {
 				return host.readOnly;
+			},
+			get sourcePath() {
+				return host.sourcePath;
 			},
 			onSelectCard: (rowIndex) => this.inspectRow(rowIndex),
 			onRowContextMenu: (event, rowIndex) => this.rowMenu(event, rowIndex),
@@ -772,12 +1066,15 @@ export class TableGrid {
 				this.filterBuilder.syncHeaderToggle(this.showFilters);
 				this.render();
 			},
+			onExportFiltered: host.onExportFiltered ? () => host.onExportFiltered?.() : undefined,
 			onClose: () => this.renderFilterButton(),
 		});
 
 		this.inspector = new RowInspector(this.workspaceEl, {
 			app: host.app,
 			component: host.component,
+			hoverParent: host.hoverParent,
+			hoverSource: host.hoverSource,
 			get readOnly() {
 				return host.readOnly;
 			},
@@ -799,8 +1096,10 @@ export class TableGrid {
 		component.registerDomEvent(this.scrollEl, 'scroll', () => {
 			this.scheduleWindow();
 			this.suggest?.place();
+			this.noteSuggest?.place();
 		});
 		component.registerDomEvent(this.scrollEl, 'keydown', (event: KeyboardEvent) => this.onKeyDown(event));
+		component.registerDomEvent(this.root, 'keydown', (event: KeyboardEvent) => this.onWorkspaceKeyDown(event));
 		component.registerDomEvent(this.scrollEl, 'copy', (event: ClipboardEvent) => this.onCopy(event, false));
 		component.registerDomEvent(this.scrollEl, 'cut', (event: ClipboardEvent) => this.onCopy(event, true));
 		component.registerDomEvent(this.scrollEl, 'paste', (event: ClipboardEvent) => this.onPaste(event));
@@ -851,9 +1150,7 @@ export class TableGrid {
 
 		const messages: string[] = [];
 		if (this.host.readOnly) {
-			messages.push(
-				'This file cannot be written back byte for byte, so editing is off. Switch to the source view to repair it.',
-			);
+			messages.push(t('readOnlyNotice'));
 		}
 		for (const warning of doc.warnings.slice(0, 3)) {
 			const where =
@@ -932,13 +1229,15 @@ export class TableGrid {
 			// The row-number column is always pinned and always at zero, so its
 			// offset is a class rather than a computed inline style.
 			const corner = row.createEl('th', { cls: 'csv-deck-corner is-pinned is-pinned-start' });
-			setTooltip(corner, 'Row numbers are places in the file, not on screen');
+			setTooltip(corner, t('rowNumbersTip'));
 		}
 
+		const canDragCol = !Platform.isMobile && !this.host.readOnly;
 		const sort = this.state.sort;
 		columns.forEach((column, visibleIndex) => {
 			const cell = row.createEl('th', { cls: 'csv-deck-header' });
 			cell.dataset['col'] = String(column.index);
+			if (canDragCol && !column.computed) cell.setAttr('draggable', 'true');
 			this.pin(cell, visibleIndex);
 
 			const label = cell.createDiv({ cls: 'csv-deck-header-label' });
@@ -946,7 +1245,7 @@ export class TableGrid {
 				// A mark on the header rather than on every cell: the column is computed,
 				// which is a fact about the column, and the cells have enough in them.
 				const mark = label.createSpan({ cls: 'csv-deck-computed-mark' });
-				setIcon(mark, column.computed.error ? 'lucide-alert-triangle' : 'lucide-calculator');
+				setIcon(mark, column.computed.error ? ICONS.alert : ICONS.formula);
 				if (column.computed.error) mark.addClass('is-broken');
 			}
 			const name = label.createSpan({ cls: 'csv-deck-header-name', text: column.name || `Column ${column.index + 1}` });
@@ -955,7 +1254,7 @@ export class TableGrid {
 			const rank = sortRank(sort, column.index);
 			if (rank) {
 				const arrow = label.createSpan({ cls: 'csv-deck-sort' });
-				setIcon(arrow, rank.descending ? 'lucide-arrow-down' : 'lucide-arrow-up');
+				setIcon(arrow, rank.descending ? ICONS.arrowDown : ICONS.arrowUp);
 				// The number is what makes a two-column sort readable at a glance, and
 				// with one column there is no order to state.
 				if (sort.length > 1) arrow.createSpan({ cls: 'csv-deck-sort-rank', text: String(rank.position + 1) });
@@ -968,7 +1267,7 @@ export class TableGrid {
 			// features, so on mobile the header carries a button that says so.
 			if (Platform.isMobile) {
 				const more = label.createSpan({ cls: 'csv-deck-header-more' });
-				setIcon(more, 'lucide-chevron-down');
+				setIcon(more, ICONS.chevronDown);
 			}
 
 			setTooltip(cell, this.headerTooltip(column));
@@ -979,14 +1278,15 @@ export class TableGrid {
 	}
 
 	private headerTooltip(column: Column): string {
-		const name = column.name || 'Unnamed column';
+		const name = column.name || t('unnamedColumn');
+		const typeText = columnTypeLabel(column.type);
 		const computed = column.computed;
-		if (!computed) return `${name} · ${column.type}${column.overridden ? ' (set by you)' : ''}`;
+		if (!computed) return `${name} · ${typeText}${column.overridden ? ` (${t('typeSetByYou')})` : ''}`;
 		// The formula first: it is the answer to "where does this number come from",
 		// which is the only question this column ever raises.
 		return computed.error
 			? `${name} · ${computed.source}\n${computed.error}`
-			: `${name} · ${computed.source}\nComputed, never written to the file · ${column.type}`;
+			: `${name} · ${computed.source}\n${t('computedNeverWritten')} · ${typeText}`;
 	}
 
 	private renderFilterRow(): void {
@@ -1000,7 +1300,7 @@ export class TableGrid {
 			this.pin(cell, visibleIndex);
 			const input = cell.createEl('input', {
 				cls: 'csv-deck-filter',
-				attr: { type: 'text', placeholder: 'Filter…' },
+				attr: { type: 'text', placeholder: t('filterInputPlaceholder') },
 			});
 			input.dataset['col'] = String(column.index);
 			input.value = this.state.filters[column.key] ?? '';
@@ -1020,7 +1320,7 @@ export class TableGrid {
 	private markFilter(input: HTMLInputElement): void {
 		const problem = compileFilter(input.value).problem;
 		input.toggleClass('is-invalid', problem !== null);
-		setTooltip(input, problem ? `${problem}\nThis filter is not being applied.` : FILTER_HELP);
+		setTooltip(input, problem ? `${problem}\n${t('filterNotApplied')}` : t('filterHelp'));
 	}
 
 	private delegateHead(): void {
@@ -1061,6 +1361,32 @@ export class TableGrid {
 			this.renderRows();
 		});
 
+		component.registerDomEvent(this.headEl, 'keydown', (event: KeyboardEvent) => {
+			const target = asElement(event.target);
+			if (!target || !target.classList.contains('csv-deck-filter') || !target.instanceOf(HTMLInputElement)) return;
+			if (event.key === 'Escape') {
+				event.preventDefault();
+				if (target.value !== '') {
+					target.value = '';
+					const column = this.columnFrom(target);
+					if (column) {
+						delete this.state.filters[column.key];
+						this.markFilter(target);
+						this.host.onViewStateChange();
+						this.renderRows();
+					}
+					return;
+				}
+				this.scrollEl.focus({ preventScroll: true });
+				return;
+			}
+			if (event.key === 'Enter' || event.key === 'ArrowDown') {
+				event.preventDefault();
+				const column = this.columnFrom(target);
+				this.jumpToFirstVisibleRow(column?.index);
+			}
+		});
+
 		component.registerDomEvent(this.headEl, 'pointerdown', (event: PointerEvent) => {
 			const target = asElement(event.target);
 			if (!target || !target.classList.contains('csv-deck-resize')) return;
@@ -1076,6 +1402,82 @@ export class TableGrid {
 			if (!column) return;
 			this.autoFitColumn(column);
 		});
+
+		// Drag column headers to reorder file columns directly in the CSV.
+		let draggedCol: number | null = null;
+		let dropSide: 'left' | 'right' = 'left';
+		const clearColDrag = () => {
+			draggedCol = null;
+			for (const el of Array.from(
+				this.headEl.querySelectorAll('.is-col-dragging, .is-drop-left, .is-drop-right'),
+			)) {
+				el.removeClass('is-col-dragging', 'is-drop-left', 'is-drop-right');
+			}
+		};
+
+		component.registerDomEvent(this.headEl, 'dragstart', (event: DragEvent) => {
+			if (Platform.isMobile || this.host.readOnly) {
+				event.preventDefault();
+				return;
+			}
+			const target = asElement(event.target);
+			if (!target || target.closest('.csv-deck-resize') || target.closest('.csv-deck-filter')) {
+				event.preventDefault();
+				return;
+			}
+			const th = target.closest<HTMLElement>('th.csv-deck-header');
+			const column = th ? this.columnFrom(th) : null;
+			if (!th || !column || column.computed) {
+				event.preventDefault();
+				return;
+			}
+			draggedCol = column.index;
+			th.addClass('is-col-dragging');
+			event.dataTransfer?.setData('application/x-csv-deck-col', String(column.index));
+			if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+		});
+
+		component.registerDomEvent(this.headEl, 'dragover', (event: DragEvent) => {
+			if (draggedCol === null) return;
+			const th = asElement(event.target)?.closest<HTMLElement>('th.csv-deck-header') ?? null;
+			const column = th ? this.columnFrom(th) : null;
+			if (!th || !column || column.computed || column.index === draggedCol) return;
+			event.preventDefault();
+			if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+			const rect = th.getBoundingClientRect();
+			dropSide = event.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+			for (const other of Array.from(this.headEl.querySelectorAll('.is-drop-left, .is-drop-right'))) {
+				if (other !== th) other.removeClass('is-drop-left', 'is-drop-right');
+			}
+			th.toggleClass('is-drop-left', dropSide === 'left');
+			th.toggleClass('is-drop-right', dropSide === 'right');
+		});
+
+		component.registerDomEvent(this.headEl, 'dragleave', (event: DragEvent) => {
+			if (draggedCol === null) return;
+			const th = asElement(event.target)?.closest<HTMLElement>('th.csv-deck-header') ?? null;
+			const related = asElement(event.relatedTarget);
+			if (th && (!related || !th.contains(related))) {
+				th.removeClass('is-drop-left', 'is-drop-right');
+			}
+		});
+
+		component.registerDomEvent(this.headEl, 'drop', (event: DragEvent) => {
+			const from = draggedCol;
+			const side = dropSide;
+			clearColDrag();
+			if (from === null || this.host.readOnly) return;
+			const th = asElement(event.target)?.closest<HTMLElement>('th.csv-deck-header') ?? null;
+			const column = th ? this.columnFrom(th) : null;
+			if (!column || column.computed || column.index === from) return;
+			event.preventDefault();
+			let targetIndex = side === 'left' ? column.index : column.index + 1;
+			if (from < targetIndex) targetIndex -= 1;
+			targetIndex = clamp(targetIndex, 0, Math.max(0, this.fileColumns() - 1));
+			if (targetIndex !== from) this.moveColumnTo(from, targetIndex);
+		});
+
+		component.registerDomEvent(this.headEl, 'dragend', clearColDrag);
 	}
 
 	/** Computes a comfortable width from visible values, kept in memory only. */
@@ -1407,7 +1809,7 @@ export class TableGrid {
 		const inner = cell.createDiv({ cls: 'csv-deck-group-inner' });
 
 		const chevron = inner.createSpan({ cls: 'csv-deck-group-chevron' });
-		setIcon(chevron, 'lucide-chevron-down');
+		setIcon(chevron, ICONS.chevronDown);
 
 		const groupCol = this.groupColumn;
 		if (groupCol && !group.empty && pass.pills.has(groupCol.key)) {
@@ -1455,10 +1857,10 @@ export class TableGrid {
 		if (!this.inspectTemplate) {
 			const button = createFragment().createEl('button', {
 				cls: 'csv-deck-row-inspect',
-				attr: { type: 'button', tabindex: '-1', 'aria-label': 'Inspect row' },
+				attr: { type: 'button', tabindex: '-1', 'aria-label': t('inspectRow') },
 			});
-			setIcon(button, 'lucide-panel-right-open');
-			setTooltip(button, 'Inspect row');
+			setIcon(button, ICONS.inspect);
+			setTooltip(button, t('inspectRow'));
 			this.inspectTemplate = button;
 		}
 		const copy = this.inspectTemplate.cloneNode(true);
@@ -1525,9 +1927,23 @@ export class TableGrid {
 					cell.addClass('has-open-link');
 					const open = cell.createEl('button', {
 						cls: 'csv-deck-cell-open-link',
-						attr: { type: 'button', tabindex: '-1', 'aria-label': 'Open link' },
+						attr: { type: 'button', tabindex: '-1', 'aria-label': t('openLink') },
 					});
-					setIcon(open, 'lucide-external-link');
+					setIcon(open, ICONS.external);
+				}
+			} else if (!isError && text.includes('[[')) {
+				for (const run of splitWikilinkRuns(text)) {
+					if (run.kind === 'wikilink') {
+						const chip = content.createSpan({ cls: 'csv-deck-wikilink' });
+						chip.dataset['link'] = run.target;
+						if (!Platform.isMobile) chip.setAttr('title', LINK_HINT);
+						if (searchQuery) appendHighlighted(chip, run.label, searchQuery);
+						else chip.setText(run.label);
+					} else if (searchQuery) {
+						appendHighlighted(content, run.text, searchQuery);
+					} else {
+						content.appendText(run.text);
+					}
 				}
 			} else if (!isError && searchQuery) {
 				appendHighlighted(content, text, searchQuery);
@@ -1591,10 +2007,23 @@ export class TableGrid {
 			}
 			// A link opens only with the modifier held: a plain press on it is a
 			// press on a cell like any other, to select it, drag from it or edit it.
-			if (linkKey(event) && !event.shiftKey && target.closest('.csv-deck-link')) {
-				event.preventDefault();
-				this.openLink(ref);
-				return;
+			if (linkKey(event) && !event.shiftKey) {
+				if (target.closest('.csv-deck-link')) {
+					event.preventDefault();
+					this.openLink(ref);
+					return;
+				}
+				const wikiEl = target.closest<HTMLElement>('.csv-deck-wikilink');
+				const wikilink = wikiEl?.dataset['link'] ?? this.firstWikilinkInCell(ref);
+				if (wikilink) {
+					event.preventDefault();
+					void this.host.app.workspace.openLinkText(
+						wikilink,
+						this.host.sourcePath,
+						Keymap.isModEvent(event),
+					);
+					return;
+				}
 			}
 			if (!event.shiftKey && !event.metaKey && !event.ctrlKey && target.closest('.csv-deck-check')) {
 				event.preventDefault();
@@ -1627,6 +2056,78 @@ export class TableGrid {
 
 		component.registerDomEvent(this.bodyEl, 'mousemove', (event: MouseEvent) => {
 			this.root.toggleClass('is-link-key', linkKey(event));
+		});
+
+		component.registerDomEvent(this.bodyEl, 'mouseover', (event: MouseEvent) => {
+			const target = asElement(event.target);
+			const wikiEl = target?.closest<HTMLElement>('.csv-deck-wikilink');
+			if (wikiEl?.dataset['link']) {
+				this.host.app.workspace.trigger('hover-link', {
+					event,
+					source: this.host.hoverSource,
+					hoverParent: this.host.hoverParent,
+					targetEl: wikiEl,
+					linktext: wikiEl.dataset['link'],
+					sourcePath: this.host.sourcePath,
+				});
+				return;
+			}
+			const cell = target?.closest<HTMLElement>('td[data-col]');
+			if (!cell) return;
+			const ref = this.cellFrom(cell);
+			if (!ref) return;
+			const wikilink = this.firstWikilinkInCell(ref);
+			if (!wikilink) return;
+			this.host.app.workspace.trigger('hover-link', {
+				event,
+				source: this.host.hoverSource,
+				hoverParent: this.host.hoverParent,
+				targetEl: cell,
+				linktext: wikilink,
+				sourcePath: this.host.sourcePath,
+			});
+		});
+
+		// Drag a note from Obsidian's File Explorer directly onto a cell to insert [[Note]].
+		let dropCell: HTMLElement | null = null;
+		const clearDropCell = () => {
+			dropCell?.removeClass('is-drop-cell');
+			dropCell = null;
+		};
+		component.registerDomEvent(this.bodyEl, 'dragover', (event: DragEvent) => {
+			if (this.host.readOnly) return;
+			const types = event.dataTransfer?.types;
+			if (!types || !Array.from(types).includes('text/plain')) return;
+			const cell = asElement(event.target)?.closest<HTMLElement>('td[data-col]') ?? null;
+			if (!cell) return;
+			const ref = this.cellFrom(cell);
+			const col = ref ? this.model.columns.find((c) => c.index === ref.column) : null;
+			if (!ref || !col || col.computed) return;
+			event.preventDefault();
+			if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+			if (dropCell !== cell) {
+				clearDropCell();
+				dropCell = cell;
+				cell.addClass('is-drop-cell');
+			}
+		});
+		component.registerDomEvent(this.bodyEl, 'dragleave', (event: DragEvent) => {
+			const related = asElement(event.relatedTarget);
+			if (!related || !this.bodyEl.contains(related)) clearDropCell();
+		});
+		component.registerDomEvent(this.bodyEl, 'drop', (event: DragEvent) => {
+			clearDropCell();
+			if (this.host.readOnly) return;
+			const cell = asElement(event.target)?.closest<HTMLElement>('td[data-col]') ?? null;
+			const ref = cell ? this.cellFrom(cell) : null;
+			const col = ref ? this.model.columns.find((c) => c.index === ref.column) : null;
+			if (!ref || !col || col.computed) return;
+			const raw = event.dataTransfer?.getData('text/plain') ?? '';
+			const wikilink = wikilinkFromDropText(raw);
+			if (!wikilink) return;
+			event.preventDefault();
+			this.setActive(ref.row, ref.column);
+			this.writeCell(ref.row, ref.column, wikilink);
 		});
 
 		component.registerDomEvent(this.bodyEl, 'dblclick', (event: MouseEvent) => {
@@ -1775,7 +2276,7 @@ export class TableGrid {
 		const row = this.footEl.createEl('tr', { cls: 'csv-deck-summary-row' });
 		if (this.host.settings.showRowNumbers) {
 			const corner = row.createEl('th', { cls: 'csv-deck-summary-corner is-pinned is-pinned-start' });
-			setIcon(corner, 'lucide-sigma');
+			setIcon(corner, ICONS.sigma);
 			setTooltip(corner, isFiltering(this.state) ? 'Summaries count the rows the filter leaves' : 'Summaries');
 		}
 
@@ -1795,14 +2296,9 @@ export class TableGrid {
 			}
 
 			const content = cell.createDiv({ cls: 'csv-deck-summary-content' });
-			content.createSpan({ cls: 'csv-deck-summary-label', text: result.label });
+			content.createSpan({ cls: 'csv-deck-summary-label', text: summaryShortLabel(kind) || result.label });
 			content.createSpan({ cls: 'csv-deck-summary-value', text: result.value });
-			setTooltip(
-				cell,
-				isFiltering(this.state)
-					? `${SUMMARY_NAMES[kind]} of the ${this.model.visible.length} rows the filter leaves`
-					: `${SUMMARY_NAMES[kind]} of ${this.model.visible.length} rows`,
-			);
+			setTooltip(cell, `${summaryMenuLabel(kind)} · ${formatRowCount(this.model.visible.length)}`);
 		});
 	}
 
@@ -1823,9 +2319,7 @@ export class TableGrid {
 		const current = this.state.summaries[column.key] ?? 'none';
 
 		if (isFiltering(this.state)) {
-			menu.addItem((item) =>
-				item.setTitle(`Counting the ${this.model.visible.length} rows the filter leaves`).setDisabled(true),
-			);
+			menu.addItem((item) => item.setTitle(formatRowCount(this.model.visible.length)).setDisabled(true));
 		}
 
 		for (const kind of SUMMARIES) {
@@ -1835,7 +2329,7 @@ export class TableGrid {
 			if (kind === NUMERIC_SUMMARIES[0]) menu.addSeparator();
 			menu.addItem((item) =>
 				item
-					.setTitle(SUMMARY_NAMES[kind])
+					.setTitle(summaryMenuLabel(kind))
 					.setChecked(kind === current)
 					.onClick(() => this.setSummary(column, kind)),
 			);
@@ -1855,8 +2349,14 @@ export class TableGrid {
 	private renderStatus(): void {
 		this.statusEl.empty();
 		const doc = this.doc;
-		if (!doc) return;
+		if (!doc) {
+			this.host.onStatusChange?.({ text: '', selection: null });
+			return;
+		}
 
+		this.root.toggleClass('has-native-status', !Platform.isMobile && this.host.onStatusChange !== undefined);
+
+		let selectionText: string | null = null;
 		const area = !this.boardMode && this.state.viewMode === 'grid' && this.rangeEnd ? this.currentArea() : null;
 		if (area && cellCount(area) > 1) {
 			const colsByIndex = new Map(this.model.columns.map((column) => [column.index, column]));
@@ -1875,9 +2375,10 @@ export class TableGrid {
 					statParts.push(`${t('avgLabel')} ${formatStatNumber(stats.average)}`);
 				}
 			}
+			selectionText = statParts.join(' · ');
 			this.statusEl.createSpan({
 				cls: 'csv-deck-status-selection',
-				text: statParts.join(' · '),
+				text: selectionText,
 			});
 			if (Platform.isMobile) return;
 			this.statusEl.createSpan({ cls: 'csv-deck-status-sep', text: ' · ' });
@@ -1889,7 +2390,7 @@ export class TableGrid {
 		if (Platform.isMobile) {
 			const compact = [
 				isFiltering(this.state) ? `${shown}/${this.model.total}` : formatRowCount(this.model.total),
-				visibleCols < this.model.columns.length ? `${visibleCols}/${this.model.columns.length} cols` : `${totalCols} cols`,
+				formatColCount(visibleCols, this.model.columns.length),
 			];
 			if (this.groupColumn && !this.boardMode) {
 				compact.push(`${t('group')}: ${this.groupColumn.name || `col ${this.groupColumn.index + 1}`}`);
@@ -1900,7 +2401,9 @@ export class TableGrid {
 
 		const parts = [
 			isFiltering(this.state) ? `${shown} / ${formatRowCount(this.model.total)}` : formatRowCount(this.model.total),
-			visibleCols < this.model.columns.length ? `${visibleCols} of ${this.model.columns.length} columns` : `${totalCols} columns`,
+			visibleCols < this.model.columns.length
+				? formatColCount(visibleCols, this.model.columns.length)
+				: formatColCount(totalCols),
 			describeDelimiter(doc.delimiter),
 		];
 
@@ -1911,7 +2414,9 @@ export class TableGrid {
 		const sort = this.describeSort();
 		if (sort) parts.push(`${t('sort')}: ${sort}`);
 
-		this.statusEl.createSpan({ text: parts.join(' · ') });
+		const text = parts.join(' · ');
+		this.statusEl.createSpan({ text });
+		this.host.onStatusChange?.({ text, selection: selectionText });
 	}
 
 	/** "status ↑, then year ↓", or null when nothing is sorted. */
@@ -1977,6 +2482,14 @@ export class TableGrid {
 		}
 		this.rangeEnd = null;
 
+		const visible = this.visibleColumns();
+		const firstVisible = visible[0];
+		if (firstVisible) {
+			const activeVisible = visible.find((col) => col.index === this.active?.column);
+			const column = activeVisible ? activeVisible.index : firstVisible.index;
+			this.active = { row: rowIndex, column };
+		}
+
 		if (this.showInspector && this.inspectedRow !== rowIndex) {
 			this.inspector.commitPendingEdit();
 			this.inspectedRow = rowIndex;
@@ -1985,6 +2498,7 @@ export class TableGrid {
 		this.renderBody();
 		this.renderStatus();
 		if (this.showInspector) this.renderInspector();
+		this.scrollEl.focus({ preventScroll: true });
 	}
 
 	// ----------------------------------------------------------------- range
@@ -2035,6 +2549,11 @@ export class TableGrid {
 		} else {
 			this.paintRange();
 		}
+		if (this.showInspector && this.inspectedRow !== to.row) {
+			this.inspector.commitPendingEdit();
+			this.inspectedRow = to.row;
+			this.renderInspector();
+		}
 	}
 
 	/** Shift with an arrow: moves the far corner, and keeps it on screen. */
@@ -2049,6 +2568,7 @@ export class TableGrid {
 		if (row === undefined) return;
 		const column = columnDelta === 0 ? from.column : this.adjacentVisibleColumn(from.column, columnDelta);
 		this.scrollRowIntoView(row);
+		this.scrollColumnIntoView(column);
 		this.extendRange({ row, column });
 	}
 
@@ -2234,12 +2754,152 @@ export class TableGrid {
 		}
 	}
 
+	/**
+	 * Global keyboard navigation across the CSV Deck view:
+	 * - `Alt+1/2/3`: switch between Table, Gallery, and Board views.
+	 * - `Alt+I`: toggle the Row Card Inspector.
+	 * - `Alt+N`: open the New Row card modal.
+	 * - With the inspector open: `Alt+←/→/↑/↓` steps cards from anywhere (even
+	 *   while typing), `[` / `]` steps cards when not typing, and plain arrows
+	 *   step cards in Gallery/Board or expanded card mode.
+	 * - When focus is on the toolbar or outside the table/cards, arrow keys
+	 *   immediately resume navigating the active view.
+	 */
+	private onWorkspaceKeyDown(event: KeyboardEvent): void {
+		if (event.defaultPrevented) return;
+		const typing = isTextInput(event.target);
+
+		if (event.altKey && !event.metaKey && !event.ctrlKey) {
+			const key = event.key.toLowerCase();
+			if (key === 'i') {
+				event.preventDefault();
+				this.toggleInspector();
+				return;
+			}
+			if (!typing && key === 'n') {
+				event.preventDefault();
+				this.openAddRow();
+				return;
+			}
+			if (!typing && (event.code === 'Digit1' || event.key === '1')) {
+				event.preventDefault();
+				this.setMode('grid');
+				return;
+			}
+			if (!typing && (event.code === 'Digit2' || event.key === '2')) {
+				event.preventDefault();
+				this.setMode('gallery');
+				return;
+			}
+			if (!typing && (event.code === 'Digit3' || event.key === '3')) {
+				event.preventDefault();
+				this.setMode('board');
+				return;
+			}
+			if (this.showInspector) {
+				if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+					event.preventDefault();
+					this.inspector.stepBy(-1);
+					return;
+				}
+				if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+					event.preventDefault();
+					this.inspector.stepBy(1);
+					return;
+				}
+			}
+		}
+
+		if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
+
+		if (this.showInspector) {
+			if (event.key === '[') {
+				event.preventDefault();
+				this.inspector.stepBy(-1);
+				return;
+			}
+			if (event.key === ']') {
+				event.preventDefault();
+				this.inspector.stepBy(1);
+				return;
+			}
+			if (this.boardMode || this.state.viewMode === 'gallery' || this.inspector.isExpanded) {
+				if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+					event.preventDefault();
+					this.inspector.stepBy(-1);
+					return;
+				}
+				if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+					event.preventDefault();
+					this.inspector.stepBy(1);
+					return;
+				}
+			}
+		}
+
+		// When a popover or the inspector itself holds focus, let it own arrows.
+		if (this.fieldPicker.isOpen || this.filterBuilder.isOpen) return;
+		if (this.showInspector && this.inspector.containsFocus()) return;
+
+		const isNavKey =
+			event.key === 'ArrowDown' ||
+			event.key === 'ArrowUp' ||
+			event.key === 'ArrowLeft' ||
+			event.key === 'ArrowRight' ||
+			event.key === 'PageDown' ||
+			event.key === 'PageUp' ||
+			event.key === 'Home' ||
+			event.key === 'End';
+		if (!isNavKey) return;
+
+		const target = asElement(event.target);
+		if (!this.boardMode && this.state.viewMode === 'grid') {
+			// If focus was sitting on a toolbar button or view container, jump right
+			// into navigating the table so arrow keys never feel dead.
+			if (!target || !this.scrollEl.contains(target)) {
+				this.scrollEl.focus({ preventScroll: true });
+				this.onKeyDown(event);
+			}
+			return;
+		}
+
+		if (this.boardMode) {
+			if (!target || !target.closest('.csv-deck-board-card')) {
+				event.preventDefault();
+				this.board.focusCard(this.inspectedRow ?? this.active?.row ?? null);
+			}
+			return;
+		}
+
+		if (this.state.viewMode === 'gallery') {
+			if (!target || !target.closest('.csv-deck-gallery-card')) {
+				event.preventDefault();
+				this.gallery.focusCard(this.inspectedRow ?? this.active?.row ?? null);
+			}
+		}
+	}
+
 	private onKeyDown(event: KeyboardEvent): void {
 		if (this.editor) return;
 		// The filter boxes live in the thead, which is inside the scroll container
 		// this listener is on. Without this, typing into one is also a printable
 		// key arriving at the grid, which starts an edit on the selected cell.
 		if (isTextInput(event.target)) return;
+		// Let inspector card-stepping shortcuts bubble to `onWorkspaceKeyDown`.
+		if (this.showInspector) {
+			if (
+				event.altKey &&
+				!event.metaKey &&
+				!event.ctrlKey &&
+				(event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowDown')
+			) {
+				return;
+			}
+			if (!event.metaKey && !event.ctrlKey && !event.altKey && (event.key === '[' || event.key === ']')) {
+				return;
+			}
+		}
+		if (event.altKey) return;
 
 		if (event.key === 'Escape') {
 			if (this.rangeEnd) {
@@ -2266,9 +2926,44 @@ export class TableGrid {
 		}
 
 		const active = this.active;
-		if (!active) return;
+		if (!active) {
+			const activatesGrid =
+				event.key === 'ArrowDown' ||
+				event.key === 'ArrowUp' ||
+				event.key === 'ArrowLeft' ||
+				event.key === 'ArrowRight' ||
+				event.key === 'PageDown' ||
+				event.key === 'PageUp' ||
+				event.key === 'Home' ||
+				event.key === 'End' ||
+				event.key === 'Enter' ||
+				event.key === ' ';
+			if (!activatesGrid) return;
+			const order = this.visibleRowOrder();
+			const firstCol = this.visibleColumns()[0];
+			const fallbackRow =
+				(this.inspectedRow !== null && order.includes(this.inspectedRow) ? this.inspectedRow : undefined) ??
+				this.selection.values().next().value ??
+				order[0];
+			if (fallbackRow === undefined || !firstCol) return;
+			event.preventDefault();
+			this.scrollRowIntoView(fallbackRow);
+			this.scrollColumnIntoView(firstCol.index);
+			this.setActive(fallbackRow, firstCol.index);
+			return;
+		}
 
 		if (event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+			if (event.key === ' ') {
+				event.preventDefault();
+				this.selection.clear();
+				this.selection.add(active.row);
+				this.anchor = active.row;
+				this.rangeEnd = null;
+				this.renderBody();
+				this.renderStatus();
+				return;
+			}
 			const step = SHIFT_STEPS[event.key];
 			if (step) {
 				event.preventDefault();
@@ -2277,9 +2972,20 @@ export class TableGrid {
 			}
 		}
 
+		const mod = event.metaKey || event.ctrlKey;
+		const visibleCols = this.visibleColumns();
+		const firstColIndex = visibleCols[0]?.index ?? active.column;
+		const lastColIndex = visibleCols[visibleCols.length - 1]?.index ?? active.column;
+		const clearRowSelection = () => {
+			if (this.selection.size === 0) return;
+			this.selection.clear();
+			this.anchor = null;
+			this.renderBody();
+		};
+
 		switch (event.key) {
 			case ' ':
-				if (!event.metaKey && !event.ctrlKey && !event.altKey) {
+				if (!mod) {
 					event.preventDefault();
 					if (this.toggleChecks()) return;
 					if (this.showInspector && this.inspectedRow === active.row) this.closeInspector();
@@ -2289,30 +2995,51 @@ export class TableGrid {
 				break;
 			case 'ArrowDown':
 				event.preventDefault();
-				this.moveActiveRow(active.row, 1, active.column);
+				clearRowSelection();
+				if (mod) this.moveToEdgeRow('last', active.column);
+				else this.moveActiveRow(active.row, 1, active.column);
 				return;
 			case 'ArrowUp':
 				event.preventDefault();
-				this.moveActiveRow(active.row, -1, active.column);
+				clearRowSelection();
+				if (mod) this.moveToEdgeRow('first', active.column);
+				else this.moveActiveRow(active.row, -1, active.column);
 				return;
 			case 'ArrowRight':
 				event.preventDefault();
-				this.moveActiveRow(active.row, 0, this.adjacentVisibleColumn(active.column, 1));
+				clearRowSelection();
+				this.moveActiveRow(active.row, 0, mod ? lastColIndex : this.adjacentVisibleColumn(active.column, 1));
 				return;
 			case 'ArrowLeft':
 				event.preventDefault();
-				this.moveActiveRow(active.row, 0, this.adjacentVisibleColumn(active.column, -1));
+				clearRowSelection();
+				this.moveActiveRow(active.row, 0, mod ? firstColIndex : this.adjacentVisibleColumn(active.column, -1));
+				return;
+			case 'Home':
+				event.preventDefault();
+				clearRowSelection();
+				if (mod) this.moveToEdgeRow('first', firstColIndex);
+				else this.moveActiveRow(active.row, 0, firstColIndex);
+				return;
+			case 'End':
+				event.preventDefault();
+				clearRowSelection();
+				if (mod) this.moveToEdgeRow('last', lastColIndex);
+				else this.moveActiveRow(active.row, 0, lastColIndex);
 				return;
 			case 'PageDown':
 				event.preventDefault();
+				clearRowSelection();
 				this.moveActiveRow(active.row, this.pageSize(), active.column);
 				return;
 			case 'PageUp':
 				event.preventDefault();
+				clearRowSelection();
 				this.moveActiveRow(active.row, -this.pageSize(), active.column);
 				return;
 			case 'Tab':
 				event.preventDefault();
+				clearRowSelection();
 				this.moveActiveRow(active.row, 0, this.adjacentVisibleColumn(active.column, event.shiftKey ? -1 : 1));
 				return;
 			case 'Enter':
@@ -2343,6 +3070,40 @@ export class TableGrid {
 		}
 	}
 
+	private jumpToFirstVisibleRow(preferredColumn?: number): void {
+		if (this.boardMode) {
+			this.board.focusCard(null);
+			return;
+		}
+		if (this.state.viewMode === 'gallery') {
+			this.gallery.focusCard(null);
+			return;
+		}
+		const firstRow = this.visibleRowOrder()[0];
+		const visibleCols = this.visibleColumns();
+		const targetCol =
+			(preferredColumn !== undefined && visibleCols.some((c) => c.index === preferredColumn)
+				? preferredColumn
+				: visibleCols[0]?.index) ?? null;
+		if (firstRow !== undefined && targetCol !== null) {
+			this.scrollRowIntoView(firstRow);
+			this.scrollColumnIntoView(targetCol);
+			this.setActive(firstRow, targetCol);
+		} else {
+			this.scrollEl.focus({ preventScroll: true });
+		}
+	}
+
+	private moveToEdgeRow(edge: 'first' | 'last', column: number): void {
+		const order = this.visibleRowOrder();
+		if (order.length === 0) return;
+		const row = edge === 'first' ? order[0] : order[order.length - 1];
+		if (row === undefined) return;
+		this.scrollRowIntoView(row);
+		this.scrollColumnIntoView(column);
+		this.setActive(row, column);
+	}
+
 	private pageSize(): number {
 		return Math.max(1, Math.floor(this.scrollEl.clientHeight / this.rowHeight) - 1);
 	}
@@ -2364,7 +3125,38 @@ export class TableGrid {
 		const row = order[targetIndex];
 		if (row === undefined) return;
 		this.scrollRowIntoView(row);
+		this.scrollColumnIntoView(column);
 		this.setActive(row, column);
+	}
+
+	private scrollColumnIntoView(columnIndex: number): void {
+		const visible = this.visibleColumns();
+		const visibleIndex = visible.findIndex((column) => column.index === columnIndex);
+		if (visibleIndex < 0 || this.pinnedOffset(visibleIndex) !== null) return;
+
+		const pinnedCount = Math.min(this.state.pinned, visible.length);
+		let pinnedWidth = this.host.settings.showRowNumbers ? ROW_NUMBER_WIDTH : 0;
+		for (let i = 0; i < pinnedCount; i++) {
+			const column = visible[i];
+			if (column) pinnedWidth += this.widthOf(column);
+		}
+
+		let colLeft = this.host.settings.showRowNumbers ? ROW_NUMBER_WIDTH : 0;
+		for (let i = 0; i < visibleIndex; i++) {
+			const column = visible[i];
+			if (column) colLeft += this.widthOf(column);
+		}
+		const target = visible[visibleIndex];
+		if (!target) return;
+		const colRight = colLeft + this.widthOf(target);
+
+		const viewLeft = this.scrollEl.scrollLeft + pinnedWidth;
+		const viewRight = this.scrollEl.scrollLeft + this.scrollEl.clientWidth;
+		if (colLeft < viewLeft) {
+			this.scrollEl.scrollLeft = Math.max(0, colLeft - pinnedWidth);
+		} else if (colRight > viewRight) {
+			this.scrollEl.scrollLeft = colRight - this.scrollEl.clientWidth;
+		}
 	}
 
 	private scrollRowIntoView(rowIndex: number): void {
@@ -2471,6 +3263,15 @@ export class TableGrid {
 		return true;
 	}
 
+	private firstWikilinkInCell(ref: CellRef): string | null {
+		const column = this.model.columns.find((candidate) => candidate.index === ref.column);
+		if (!column) return null;
+		const text = this.model.values.text(ref.row, column);
+		if (!text.includes('[[')) return null;
+		const links = extractLinks(text);
+		return links.find((link) => link.kind === 'wikilink')?.target ?? null;
+	}
+
 	private openLink(ref: CellRef): void {
 		const column = this.model.columns.find((candidate) => candidate.index === ref.column);
 		if (!column) return;
@@ -2481,6 +3282,8 @@ export class TableGrid {
 	private closeSuggest(): void {
 		this.suggest?.destroy();
 		this.suggest = null;
+		this.noteSuggest?.destroy();
+		this.noteSuggest = null;
 	}
 
 	// --------------------------------------------------------------- editing
@@ -2494,7 +3297,7 @@ export class TableGrid {
 		const target = this.model.columns.find((candidate) => candidate.index === column);
 		if (target?.computed) {
 			this.setActive(row, column);
-			new Notice('This column is computed. Edit its formula from the column menu.');
+			new Notice(t('computedCellNotice'));
 			return;
 		}
 
@@ -2538,6 +3341,8 @@ export class TableGrid {
 		input.addEventListener('keydown', (event) => this.onEditorKey(event, row, column));
 		input.addEventListener('blur', () => this.commitEdit());
 
+		this.noteSuggest = new NoteSuggest(this.host.app, input, grow);
+
 		// A column shown as pills is a column of a few values used over and over,
 		// so its editor offers them. Anything else can still be typed.
 		if (target && this.state.pills.includes(target.key)) {
@@ -2562,6 +3367,7 @@ export class TableGrid {
 		// The Enter that confirms an IME composition, and the arrows that pick its
 		// candidates, belong to the IME, not to the cell.
 		if (event.isComposing || event.key === 'Process') return;
+		if (this.noteSuggest?.handleKeyDown(event)) return;
 		const suggest = this.suggest?.isActive() ? this.suggest : null;
 		const plain = !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey;
 		const multiline = this.editor?.value.includes('\n') ?? false;
@@ -2693,15 +3499,15 @@ export class TableGrid {
 
 		menu.addItem((item) =>
 			item
-				.setTitle('Sort ascending')
-				.setIcon('lucide-arrow-up')
+				.setTitle(t('sortAscending'))
+				.setIcon(ICONS.arrowUp)
 				.setChecked(only && rank !== null && !rank.descending)
 				.onClick(() => this.applySort([{ column: column.index, descending: false }])),
 		);
 		menu.addItem((item) =>
 			item
-				.setTitle('Sort descending')
-				.setIcon('lucide-arrow-down')
+				.setTitle(t('sortDescending'))
+				.setIcon(ICONS.arrowDown)
 				.setChecked(only && rank !== null && rank.descending)
 				.onClick(() => this.applySort([{ column: column.index, descending: true }])),
 		);
@@ -2712,15 +3518,15 @@ export class TableGrid {
 		if (sort.length > 0 && (!rank || rank.position > 0 || sort.length > 1)) {
 			menu.addItem((item) =>
 				item
-					.setTitle('Then by this, ascending')
-					.setIcon('lucide-corner-down-right')
+					.setTitle(t('thenSortAsc'))
+					.setIcon(ICONS.subSort)
 					.setChecked(rank !== null && rank.position > 0 && !rank.descending)
 					.onClick(() => this.applySort(addToSort(sort, column.index, false))),
 			);
 			menu.addItem((item) =>
 				item
-					.setTitle('Then by this, descending')
-					.setIcon('lucide-corner-down-right')
+					.setTitle(t('thenSortDesc'))
+					.setIcon(ICONS.subSort)
 					.setChecked(rank !== null && rank.position > 0 && rank.descending)
 					.onClick(() => this.applySort(addToSort(sort, column.index, true))),
 			);
@@ -2728,23 +3534,23 @@ export class TableGrid {
 		if (rank && sort.length > 1) {
 			menu.addItem((item) =>
 				item
-					.setTitle('Remove from sort')
-					.setIcon('lucide-minus')
+					.setTitle(t('removeFromSort'))
+					.setIcon(ICONS.minus)
 					.onClick(() => this.applySort(sort.filter((entry) => entry.column !== column.index))),
 			);
 		}
 		if (sort.length > 0) {
-			menu.addItem((item) => item.setTitle('Clear sort').setIcon('lucide-x').onClick(() => this.applySort([])));
+			menu.addItem((item) => item.setTitle(t('clearSort')).setIcon(ICONS.close).onClick(() => this.applySort([])));
 		}
 
 		// Flat rather than a submenu: `setSubmenu` is newer than this plugin's
 		// minimum Obsidian version, and five items is not a menu worth nesting.
 		menu.addSeparator();
-		menu.addItem((item) => item.setTitle('Sort this column as').setIcon('lucide-shapes').setDisabled(true));
+		menu.addItem((item) => item.setTitle(t('sortColumnAs')).setIcon(ICONS.type).setDisabled(true));
 		for (const type of COLUMN_TYPES) {
 			menu.addItem((item) =>
 				item
-					.setTitle(type === 'auto' ? `Whatever it looks like (${column.type})` : capitalise(type))
+					.setTitle(type === 'auto' ? `${t('typeAuto')} (${columnTypeLabel(column.type)})` : columnTypeLabel(type))
 					.setChecked(type === 'auto' ? !column.overridden : column.overridden && column.type === type)
 					.onClick(() => this.setColumnType(column, type)),
 			);
@@ -2754,8 +3560,8 @@ export class TableGrid {
 		const visibleIndex = this.visibleColumns().findIndex((candidate) => candidate.index === column.index);
 		menu.addItem((item) =>
 			item
-				.setTitle(visibleIndex >= 0 && this.state.pinned > visibleIndex ? 'Unpin from here' : 'Pin up to this column')
-				.setIcon('lucide-pin')
+				.setTitle(visibleIndex >= 0 && this.state.pinned > visibleIndex ? t('unpinFromHere') : t('pinUpToHere'))
+				.setIcon(ICONS.pin)
 				.onClick(() => {
 					const pos = visibleIndex >= 0 ? visibleIndex : column.index;
 					this.state.pinned = this.state.pinned > pos ? pos : pos + 1;
@@ -2766,34 +3572,34 @@ export class TableGrid {
 		menu.addItem((item) =>
 			item
 				.setTitle(t('displayAsPills'))
-				.setIcon('lucide-tag')
+				.setIcon(ICONS.pill)
 				.setChecked(this.state.pills.includes(column.key))
 				.onClick(() => this.togglePillColumn(column.key)),
 		);
 		menu.addItem((item) =>
 			item
 				.setTitle(t('groupByColumn'))
-				.setIcon('lucide-layers')
+				.setIcon(ICONS.group)
 				.setChecked(this.state.groupBy === column.key)
 				.onClick(() => this.setGroupBy(this.state.groupBy === column.key ? null : column.key)),
 		);
 		menu.addItem((item) =>
 			item
 				.setTitle(t('hideColumn'))
-				.setIcon('lucide-eye-off')
+				.setIcon(ICONS.eyeOff)
 				.onClick(() => this.toggleHiddenColumn(column.key)),
 		);
 		menu.addItem((item) =>
 			item
 				.setTitle(t('autoFitWidth'))
-				.setIcon('lucide-move-horizontal')
+				.setIcon(ICONS.fitWidth)
 				.onClick(() => this.autoFitColumn(column)),
 		);
 		if (this.state.widths[column.key] !== undefined || this.sessionWidths.has(column.key)) {
 			menu.addItem((item) =>
 				item
 					.setTitle(t('resetWidth'))
-					.setIcon('lucide-rotate-ccw')
+					.setIcon(ICONS.reset)
 					.onClick(() => {
 						this.sessionWidths.delete(column.key);
 						if (this.state.widths[column.key] !== undefined) {
@@ -2812,14 +3618,14 @@ export class TableGrid {
 			menu.addSeparator();
 			menu.addItem((item) =>
 				item
-					.setTitle('Edit formula…')
-					.setIcon('lucide-calculator')
+					.setTitle(t('editFormula'))
+					.setIcon(ICONS.formula)
 					.onClick(() => void this.editDerivedColumn(column)),
 			);
 			menu.addItem((item) =>
 				item
-					.setTitle('Remove derived column')
-					.setIcon('lucide-trash-2')
+					.setTitle(t('removeDerived'))
+					.setIcon(ICONS.trash)
 					.setWarning(true)
 					.onClick(() => this.removeDerivedColumn(column)),
 			);
@@ -2831,33 +3637,42 @@ export class TableGrid {
 			menu.addSeparator();
 			menu.addItem((item) =>
 				item
-					.setTitle('Rename column…')
-					.setIcon('lucide-pencil')
+					.setTitle(t('findAndReplace'))
+					.setIcon(ICONS.search)
+					.onClick(() => {
+						this.active = { row: this.active?.row ?? this.visibleRowOrder()[0] ?? 1, column: column.index };
+						void this.openFindReplace();
+					}),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle(t('renameColumnMenu'))
+					.setIcon(ICONS.edit)
 					.onClick(() => void this.renameColumn(column)),
 			);
 			menu.addItem((item) =>
 				item
-					.setTitle('Insert column left…')
-					.setIcon('lucide-arrow-left-to-line')
+					.setTitle(t('insertColLeft'))
+					.setIcon(ICONS.colLeft)
 					.onClick(() => void this.insertColumnAt(column.index)),
 			);
 			menu.addItem((item) =>
 				item
-					.setTitle('Insert column right…')
-					.setIcon('lucide-arrow-right-to-line')
+					.setTitle(t('insertColRight'))
+					.setIcon(ICONS.colRight)
 					.onClick(() => void this.insertColumnAt(column.index + 1)),
 			);
 			menu.addItem((item) =>
 				item
-					.setTitle('Move left')
-					.setIcon('lucide-chevron-left')
+					.setTitle(t('moveColLeft'))
+					.setIcon(ICONS.chevronLeft)
 					.setDisabled(column.index === 0)
 					.onClick(() => this.moveColumnTo(column.index, column.index - 1)),
 			);
 			menu.addItem((item) =>
 				item
-					.setTitle('Move right')
-					.setIcon('lucide-chevron-right')
+					.setTitle(t('moveColRight'))
+					.setIcon(ICONS.chevronRight)
 					// The last column the *file* has. The derived ones sit after it and
 					// are not somewhere a file column can be moved to.
 					.setDisabled(column.index >= this.fileColumns() - 1)
@@ -2866,8 +3681,8 @@ export class TableGrid {
 			menu.addSeparator();
 			menu.addItem((item) =>
 				item
-					.setTitle('Delete column')
-					.setIcon('lucide-trash-2')
+					.setTitle(t('deleteColumnMenu'))
+					.setIcon(ICONS.trash)
 					.setWarning(true)
 					.onClick(() => void this.deleteColumn(column)),
 			);
@@ -2880,8 +3695,8 @@ export class TableGrid {
 		const menu = new Menu();
 		menu.addItem((item) =>
 			item
-				.setTitle('Inspect row')
-				.setIcon('lucide-panel-right-open')
+				.setTitle(t('inspectRow'))
+				.setIcon(ICONS.inspect)
 				.onClick(() => this.inspectRow(rowIndex)),
 		);
 
@@ -2896,25 +3711,25 @@ export class TableGrid {
 		if (this.state.sort.length > 0 || isFiltering(this.state)) {
 			// "Above" and "below" mean above and below *in the file*, which with a
 			// sort or a filter on is not what the screen is showing.
-			menu.addItem((item) => item.setTitle('Above and below mean in the file').setDisabled(true));
+			menu.addItem((item) => item.setTitle(t('aboveBelowInFile')).setDisabled(true));
 		}
 
 		menu.addItem((item) =>
 			item
-				.setTitle('Insert row above')
-				.setIcon('lucide-arrow-up-to-line')
+				.setTitle(t('insertRowAbove'))
+				.setIcon(ICONS.rowAbove)
 				.onClick(() => this.insertRowAt(rowIndex)),
 		);
 		menu.addItem((item) =>
 			item
-				.setTitle('Insert row below')
-				.setIcon('lucide-arrow-down-to-line')
+				.setTitle(t('insertRowBelow'))
+				.setIcon(ICONS.rowBelow)
 				.onClick(() => this.insertRowAt(rowIndex + 1)),
 		);
 		menu.addItem((item) =>
 			item
-				.setTitle('Duplicate row')
-				.setIcon('lucide-copy')
+				.setTitle(t('duplicateRow'))
+				.setIcon(ICONS.copy)
 				.onClick(() => {
 					if (!this.doc || duplicateRow(this.doc, rowIndex) === null) return;
 					this.documentChanged();
@@ -2924,8 +3739,8 @@ export class TableGrid {
 		menu.addSeparator();
 		menu.addItem((item) =>
 			item
-				.setTitle(rows.length > 1 ? `Delete ${rows.length} rows` : 'Delete row')
-				.setIcon('lucide-trash-2')
+				.setTitle(formatDeleteRowsTitle(rows.length))
+				.setIcon(ICONS.trash)
 				.setWarning(true)
 				.onClick(() => void this.deleteRows(rows)),
 		);
@@ -2953,20 +3768,15 @@ export class TableGrid {
 		if (this.host.settings.confirmDestructive) {
 			const hidden = this.model.total - this.model.visible.length;
 			const ok = await confirm(this.host.app, {
-				title: 'Write this sort into the file',
-				message:
-					`${this.model.total} rows will be written in this order: ${description}. ` +
-					(hidden > 0
-						? `The ${hidden} rows the filter is hiding are sorted too, not removed. `
-						: '') +
-					'This is a change to the file, and it is the only thing sorting ever writes. Cmd/Ctrl+Z undoes it.',
-				cta: 'Write it',
+				title: t('writeSortTitle'),
+				message: formatWriteSortMessage(this.model.total, description, hidden),
+				cta: t('writeSortCta'),
 			});
 			if (!ok) return;
 		}
 
 		if (!reorderRows(doc, order)) {
-			new Notice('The file is already in that order.');
+			new Notice(t('alreadyInOrderNotice'));
 			this.applySort([]);
 			return;
 		}
@@ -2981,7 +3791,7 @@ export class TableGrid {
 
 		this.documentChanged();
 		this.applySort([]);
-		new Notice(`Rows written in ${description} order.`);
+		new Notice(formatRowsWrittenNotice(description));
 	}
 
 	/** Every edit to the document goes through here, so the model knows to start over. */
@@ -3096,7 +3906,11 @@ export class TableGrid {
 	private async insertColumnAt(index: number): Promise<void> {
 		const doc = this.doc;
 		if (this.host.readOnly || !doc) return;
-		const name = await prompt(this.host.app, { title: 'New column', label: 'Header', cta: 'Insert' });
+		const name = await prompt(this.host.app, {
+			title: t('newColumnTitle'),
+			label: t('headerLabel'),
+			cta: t('insertCta'),
+		});
 		if (name === null) return;
 		insertColumn(doc, index, name);
 		// A sort names a column by its position, and everything from here rightwards
@@ -3136,17 +3950,17 @@ export class TableGrid {
 	 */
 	private async addDerivedColumn(): Promise<void> {
 		const draft = await formulaPrompt(this.host.app, {
-			title: 'New derived column',
+			title: t('newDerivedTitle'),
 			name: '',
 			formula: '',
-			cta: 'Add',
+			cta: t('addCta'),
 			columns: this.referenceableColumns(),
 		});
 		if (!draft) return;
 
 		this.state.derived.push({
 			id: this.newDerivedId(),
-			name: draft.name.trim() || 'Computed',
+			name: draft.name.trim() || t('computedDefaultName'),
 			formula: draft.formula,
 		});
 		this.host.onViewStateChange();
@@ -3159,10 +3973,10 @@ export class TableGrid {
 		if (!derived) return;
 
 		const draft = await formulaPrompt(this.host.app, {
-			title: 'Edit derived column',
+			title: t('editDerivedTitle'),
 			name: derived.name,
 			formula: derived.formula,
-			cta: 'Save',
+			cta: t('save'),
 			columns: this.referenceableColumns(),
 		});
 		if (!draft) return;
@@ -3214,10 +4028,10 @@ export class TableGrid {
 		const doc = this.doc;
 		if (!doc) return;
 		const name = await prompt(this.host.app, {
-			title: 'Rename column',
-			label: 'Header',
+			title: t('renameColumnTitle'),
+			label: t('headerLabel'),
 			value: column.name,
-			cta: 'Rename',
+			cta: t('renameCta'),
 		});
 		if (name === null || !renameColumn(doc, column.index, name)) return;
 		this.documentChanged();
@@ -3231,9 +4045,9 @@ export class TableGrid {
 		if (this.host.settings.confirmDestructive) {
 			const label = column.name || `Column ${column.index + 1}`;
 			const ok = await confirm(this.host.app, {
-				title: 'Delete column',
-				message: `“${label}” and its value in every one of the ${doc.rows.length} rows will be removed. Cmd/Ctrl+Z undoes it.`,
-				cta: 'Delete',
+				title: t('deleteColumnMenu'),
+				message: formatDeleteColumnMessage(label, doc.rows.length),
+				cta: t('deleteCta'),
 				destructive: true,
 			});
 			if (!ok) return;
@@ -3257,12 +4071,9 @@ export class TableGrid {
 
 		if (this.host.settings.confirmDestructive) {
 			const ok = await confirm(this.host.app, {
-				title: rows.length > 1 ? `Delete ${rows.length} rows` : 'Delete row',
-				message:
-					rows.length > 1
-						? `${rows.length} rows will be removed. Cmd/Ctrl+Z undoes it.`
-						: 'The row will be removed. Cmd/Ctrl+Z undoes it.',
-				cta: 'Delete',
+				title: formatDeleteRowsTitle(rows.length),
+				message: formatDeleteRowsMessage(rows.length),
+				cta: t('deleteCta'),
 				destructive: true,
 			});
 			if (!ok) return;
@@ -3314,6 +4125,11 @@ export class TableGrid {
 		this.renderMobileChrome();
 		this.renderInspector();
 		this.refreshWindow();
+		if (this.boardMode || this.state.viewMode === 'gallery' || this.inspector.isOverlay) {
+			this.inspector.focusPanel();
+		} else {
+			this.scrollEl.focus({ preventScroll: true });
+		}
 	}
 
 	private closeInspector(): void {
@@ -3324,11 +4140,16 @@ export class TableGrid {
 		this.renderMobileChrome();
 		this.renderInspector();
 		this.refreshWindow();
+		this.focusActiveSurface();
 	}
 
 	private focusInspectedRow(rowIndex: number): void {
 		this.inspectedRow = rowIndex;
-		if (!this.boardMode && this.state.viewMode === 'grid') {
+		if (this.boardMode) {
+			this.board.scrollCardIntoView(rowIndex);
+		} else if (this.state.viewMode === 'gallery') {
+			this.gallery.scrollCardIntoView(rowIndex);
+		} else {
 			this.scrollRowIntoView(rowIndex);
 		}
 		const visible = this.visibleColumns();
@@ -3360,18 +4181,27 @@ export class TableGrid {
 		if (this.active) this.cellEl(this.active.row, this.active.column)?.addClass('is-active');
 	}
 
+	private inspectorRowOrder(): number[] {
+		if (this.boardMode) {
+			const boardRows = this.board.rowOrder();
+			return boardRows.length > 0 ? boardRows : [...this.model.visible];
+		}
+		return this.visibleRowOrder();
+	}
+
 	private renderInspector(keepHidden = false): void {
+		const order = this.inspectorRowOrder();
 		if (!this.showInspector) {
-			this.inspector.render(this.doc, this.model, this.state, null, false);
+			this.inspector.render(this.doc, this.model, this.state, null, false, order);
 			this.syncInspectedHighlight();
 			return;
 		}
 		if (keepHidden && isValidBodyRow(this.doc, this.inspectedRow)) {
 			// Keep the card on the row just edited even if a filter now hides it.
 		} else {
-			this.inspectedRow = resolveInspectedRow(this.model.visible, this.inspectedRow, this.active?.row ?? null);
+			this.inspectedRow = resolveInspectedRow(order, this.inspectedRow, this.active?.row ?? null);
 		}
-		this.inspector.render(this.doc, this.model, this.state, this.inspectedRow, true);
+		this.inspector.render(this.doc, this.model, this.state, this.inspectedRow, true, order);
 		this.syncInspectedHighlight();
 	}
 
@@ -3396,6 +4226,9 @@ export class TableGrid {
 		}
 		if (leavingBoard) {
 			this.commitPendingEdits();
+			this.fieldPicker.close();
+			this.filterBuilder.close();
+			this.showInspector = false;
 			this.render();
 		}
 	}
@@ -3403,6 +4236,9 @@ export class TableGrid {
 	private setBoardMode(enabled: boolean): void {
 		if (this.boardMode === enabled) return;
 		this.commitPendingEdits();
+		this.fieldPicker.close();
+		this.filterBuilder.close();
+		this.showInspector = false;
 		this.boardMode = enabled;
 		this.render();
 	}
@@ -3410,6 +4246,9 @@ export class TableGrid {
 	private setViewMode(mode: ViewMode): void {
 		if (this.state.viewMode === mode) return;
 		this.commitPendingEdits();
+		this.fieldPicker.close();
+		this.filterBuilder.close();
+		this.showInspector = false;
 		this.state.viewMode = mode;
 		this.gallery.resetPagination();
 		this.host.onViewStateChange();
@@ -3483,6 +4322,7 @@ export class TableGrid {
 		} else {
 			this.renderBody();
 		}
+		if (this.showInspector) this.renderInspector();
 	}
 
 	private densityMenu(event: MouseEvent): void {
@@ -3533,7 +4373,7 @@ export class TableGrid {
 				menu.addItem((item) =>
 					item
 						.setTitle(t('collapseAllGroups'))
-						.setIcon('lucide-chevrons-down-up')
+						.setIcon(ICONS.collapse)
 						.onClick(() => {
 							for (const group of grouped.groups) this.collapsedGroups.add(group.key);
 							this.rebuildDisplay();
@@ -3543,7 +4383,7 @@ export class TableGrid {
 				menu.addItem((item) =>
 					item
 						.setTitle(t('expandAllGroups'))
-						.setIcon('lucide-chevrons-up-down')
+						.setIcon(ICONS.expand)
 						.onClick(() => {
 							this.collapsedGroups.clear();
 							this.rebuildDisplay();
@@ -3567,7 +4407,7 @@ export class TableGrid {
 				menu.addItem((item) =>
 					item
 						.setTitle(`${label} (${entry.descending ? '↓' : '↑'})`)
-						.setIcon(entry.descending ? 'lucide-arrow-down' : 'lucide-arrow-up')
+						.setIcon(entry.descending ? ICONS.arrowDown : ICONS.arrowUp)
 						.onClick(() =>
 							this.applySort(
 								this.state.sort.map((s) =>
@@ -3582,14 +4422,14 @@ export class TableGrid {
 				menu.addItem((item) =>
 					item
 						.setTitle(t('writeOrder'))
-						.setIcon('lucide-arrow-down-narrow-wide')
+						.setIcon(ICONS.writeSort)
 						.onClick(() => void this.writeSortToFile()),
 				);
 			}
 			menu.addItem((item) =>
 				item
 					.setTitle(t('clearSort'))
-					.setIcon('lucide-x')
+					.setIcon(ICONS.close)
 					.onClick(() => this.applySort([])),
 			);
 			menu.addSeparator();
@@ -3613,10 +4453,10 @@ export class TableGrid {
 		if (this.host.readOnly || !doc) return;
 
 		const header = await prompt(this.host.app, {
-			title: 'Start a table',
-			label: 'Column names, separated by commas',
+			title: t('startTableTitle'),
+			label: t('startTableLabel'),
 			value: 'name, value',
-			cta: 'Create',
+			cta: t('create'),
 		});
 		if (header === null) return;
 
@@ -3649,10 +4489,6 @@ function plural(count: number, word: string): string {
 	return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
-function capitalise(value: string): string {
-	return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
 function formatStatNumber(value: number): string {
 	return Number.isInteger(value) ? value.toLocaleString() : value.toLocaleString(undefined, { maximumFractionDigits: 4 });
 }
@@ -3660,14 +4496,14 @@ function formatStatNumber(value: number): string {
 function describeDelimiter(delimiter: string): string {
 	switch (delimiter) {
 		case ',':
-			return 'comma separated';
+			return t('delimComma');
 		case ';':
-			return 'semicolon separated';
+			return t('delimSemicolon');
 		case '\t':
-			return 'tab separated';
+			return t('delimTab');
 		case '|':
-			return 'pipe separated';
+			return t('delimPipe');
 		default:
-			return `separated by “${delimiter}”`;
+			return `“${delimiter}”`;
 	}
 }

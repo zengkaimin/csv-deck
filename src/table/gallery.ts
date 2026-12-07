@@ -1,11 +1,12 @@
-import type { Component } from 'obsidian';
-import { setIcon } from 'obsidian';
+import type { App, Component } from 'obsidian';
+import { Platform, TFile, setIcon } from 'obsidian';
 
-import { formatMoreFields, formatRowNumber, t } from '../i18n.ts';
+import { formatMoreFields, formatRowNumber, formatShowMore, t } from '../i18n.ts';
+import { ICONS } from '../icons.ts';
 import { isUrl } from './fields.ts';
 import { appendHighlighted } from './inspector.ts';
 import type { RowGroup } from './viewHelpers.ts';
-import { buildGroups, pillTone, shortenUrl, visibleColumnsOf } from './viewHelpers.ts';
+import { buildGroups, detectImageRef, pillTone, shortenUrl, visibleColumnsOf } from './viewHelpers.ts';
 import type { Column, TableModel, ViewState } from './viewModel.ts';
 import { CELL_ERROR, isFiltering } from './viewModel.ts';
 
@@ -22,8 +23,10 @@ const PAGE_STEP = 120;
 const CARD_PREVIEW_FIELDS = 5;
 
 export interface GalleryHost {
+	readonly app: App;
 	readonly component: Component;
 	readonly readOnly: boolean;
+	readonly sourcePath: string;
 	onSelectCard(rowIndex: number): void;
 	onRowContextMenu(event: MouseEvent, rowIndex: number): void;
 	onToggleGroup(groupKey: string): void;
@@ -132,6 +135,21 @@ export class GalleryView {
 		}
 	}
 
+	scrollCardIntoView(rowIndex: number): void {
+		const card = this.containerEl.querySelector<HTMLElement>(`.csv-deck-gallery-card[data-row="${rowIndex}"]`);
+		card?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	}
+
+	focusCard(rowIndex: number | null): void {
+		const card =
+			(rowIndex !== null
+				? this.containerEl.querySelector<HTMLElement>(`.csv-deck-gallery-card[data-row="${rowIndex}"]`)
+				: null) ?? this.containerEl.querySelector<HTMLElement>('.csv-deck-gallery-card');
+		if (!card) return;
+		card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+		card.focus({ preventScroll: true });
+	}
+
 	destroy(): void {
 		this.containerEl.remove();
 	}
@@ -162,7 +180,7 @@ export class GalleryView {
 			if (isCollapsed) header.addClass('is-collapsed');
 
 			const chevron = header.createSpan({ cls: 'csv-deck-group-chevron' });
-			setIcon(chevron, 'lucide-chevron-down');
+			setIcon(chevron, ICONS.chevronDown);
 
 			if (!group.empty && pillSet.has(groupColumn.key)) {
 				header.createSpan({ cls: `csv-deck-pill is-tone-${pillTone(group.key)}`, text: group.label });
@@ -207,6 +225,16 @@ export class GalleryView {
 		card.dataset['row'] = String(rowIndex);
 		if (inspected) card.addClass('is-inspected');
 
+		// Show a sleek cover image when any visible column holds an image URL or vault image embed.
+		const coverSrc = this.findCoverImage(model, columns, rowIndex);
+		if (coverSrc) {
+			const coverWrap = card.createDiv({ cls: 'csv-deck-gallery-cover' });
+			coverWrap.createEl('img', {
+				cls: 'csv-deck-gallery-cover-img',
+				attr: { src: coverSrc, alt: '', loading: 'lazy' },
+			});
+		}
+
 		const primary = columns[0];
 		const header = card.createDiv({ cls: 'csv-deck-gallery-card-head' });
 		const titleEl = header.createDiv({ cls: 'csv-deck-gallery-card-title' });
@@ -221,7 +249,7 @@ export class GalleryView {
 		const meta = header.createDiv({ cls: 'csv-deck-gallery-card-meta' });
 		meta.createSpan({ cls: 'csv-deck-gallery-card-num', text: `#${rowIndex}` });
 		const arrow = meta.createSpan({ cls: 'csv-deck-gallery-card-chevron' });
-		setIcon(arrow, 'lucide-chevron-right');
+		setIcon(arrow, ICONS.chevronRight);
 
 		const rest = columns.slice(1);
 		const preview = rest.slice(0, CARD_PREVIEW_FIELDS);
@@ -254,7 +282,7 @@ export class GalleryView {
 					const textSpan = link.createSpan({ cls: 'csv-deck-gallery-url-text' });
 					appendHighlighted(textSpan, shortenUrl(url), searchQuery);
 					const iconSpan = link.createSpan({ cls: 'csv-deck-gallery-url-icon' });
-					setIcon(iconSpan, 'lucide-external-link');
+					setIcon(iconSpan, ICONS.external);
 				} else {
 					appendHighlighted(valEl, value, searchQuery);
 				}
@@ -271,11 +299,22 @@ export class GalleryView {
 		}
 	}
 
+	private findCoverImage(model: TableModel, columns: readonly Column[], rowIndex: number): string | null {
+		for (const column of columns) {
+			const ref = detectImageRef(model.values.text(rowIndex, column));
+			if (!ref) continue;
+			if (ref.kind === 'url') return ref.target;
+			const file = this.host.app.metadataCache.getFirstLinkpathDest(ref.target, this.host.sourcePath);
+			if (file instanceof TFile) return this.host.app.vault.getResourcePath(file);
+		}
+		return null;
+	}
+
 	private renderLoadMore(shown: number, total: number): void {
 		const bar = this.containerEl.createDiv({ cls: 'csv-deck-gallery-more-bar' });
 		const btn = bar.createEl('button', {
 			cls: 'csv-deck-gallery-load-more',
-			text: `Show more (${shown} of ${total} shown)`,
+			text: formatShowMore(shown, total),
 			attr: { type: 'button' },
 		});
 		btn.addEventListener('click', () => {
@@ -288,6 +327,17 @@ export class GalleryView {
 
 	private delegate(): void {
 		const component = this.host.component;
+
+		// Prevent premature textarea blur in the inspector from rebuilding the
+		// gallery DOM before the card click completes.
+		if (!Platform.isMobile) {
+			component.registerDomEvent(this.containerEl, 'mousedown', (event: MouseEvent) => {
+				if (event.button !== 0) return;
+				const target = event.target instanceof HTMLElement ? event.target : null;
+				if (!target || target.closest('.csv-deck-gallery-url')) return;
+				if (target.closest('.csv-deck-gallery-card')) event.preventDefault();
+			});
+		}
 
 		component.registerDomEvent(this.containerEl, 'click', (event: MouseEvent) => {
 			const target = event.target instanceof HTMLElement ? event.target : null;
@@ -313,14 +363,42 @@ export class GalleryView {
 		});
 
 		component.registerDomEvent(this.containerEl, 'keydown', (event: KeyboardEvent) => {
-			if (event.key !== 'Enter' && event.key !== ' ') return;
+			if (event.metaKey || event.ctrlKey || event.altKey) return;
 			const target = event.target instanceof HTMLElement ? event.target : null;
 			const card = target?.closest<HTMLElement>('.csv-deck-gallery-card');
 			if (!card) return;
-			const rowIndex = Number(card.dataset['row']);
-			if (!Number.isInteger(rowIndex)) return;
+
+			if (event.key === 'Enter' || event.key === ' ') {
+				const rowIndex = Number(card.dataset['row']);
+				if (!Number.isInteger(rowIndex)) return;
+				event.preventDefault();
+				this.host.onSelectCard(rowIndex);
+				return;
+			}
+
+			const cards = Array.from(this.containerEl.querySelectorAll<HTMLElement>('.csv-deck-gallery-card'));
+			const current = cards.indexOf(card);
+			if (current < 0) return;
+
+			let nextIndex: number | null = null;
+			if (event.key === 'ArrowRight') nextIndex = Math.min(cards.length - 1, current + 1);
+			else if (event.key === 'ArrowLeft') nextIndex = Math.max(0, current - 1);
+			else if (event.key === 'Home') nextIndex = 0;
+			else if (event.key === 'End') nextIndex = cards.length - 1;
+			else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+				const stride = galleryGridColumns(card);
+				nextIndex =
+					event.key === 'ArrowDown'
+						? Math.min(cards.length - 1, current + stride)
+						: Math.max(0, current - stride);
+			}
+
+			if (nextIndex === null || nextIndex === current) return;
+			const nextCard = cards[nextIndex];
+			if (!nextCard) return;
 			event.preventDefault();
-			this.host.onSelectCard(rowIndex);
+			nextCard.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+			nextCard.focus({ preventScroll: true });
 		});
 
 		component.registerDomEvent(this.containerEl, 'contextmenu', (event: MouseEvent) => {
@@ -333,4 +411,21 @@ export class GalleryView {
 			this.host.onRowContextMenu(event, rowIndex);
 		});
 	}
+}
+
+/** Counts how many cards share the first visual row of this card's grid. */
+function galleryGridColumns(card: HTMLElement): number {
+	const grid = card.closest<HTMLElement>('.csv-deck-gallery-grid');
+	if (!grid) return 1;
+	const siblings = Array.from(grid.children).filter(
+		(el): el is HTMLElement => el.instanceOf(HTMLElement) && el.classList.contains('csv-deck-gallery-card'),
+	);
+	if (siblings.length <= 1) return 1;
+	const firstTop = siblings[0]?.getBoundingClientRect().top ?? 0;
+	let cols = 0;
+	for (const el of siblings) {
+		if (Math.abs(el.getBoundingClientRect().top - firstTop) < 8) cols++;
+		else break;
+	}
+	return Math.max(1, cols);
 }

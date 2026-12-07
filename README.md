@@ -1,14 +1,14 @@
 # CSV Deck
 
-An Obsidian workspace for `.csv` files: browse and edit tabular data as a **table**, **card gallery**, **Kanban board**, or **swipeable row detail sheet** — while writing back **only what you changed**, byte for byte.
+A Linear-inspired, local-first Obsidian workspace for `.csv` files: browse and edit tabular data as a **table**, **card gallery**, **Kanban board**, or **swipeable row detail sheet** — while writing back **only what you changed**, byte for byte.
 
-Requires Obsidian 1.8.0 or later. Desktop and mobile. Automatically adapts UI text to English or Chinese based on your Obsidian language.
+Requires Obsidian 1.8.7 or later. Desktop and mobile. Automatically adapts to your Obsidian theme accent colour and switches cleanly between English and Chinese based on your Obsidian language.
 
 ## Core guarantee
 
 **Views never touch your CSV file — and never create extra sidecar files in your vault.** Sorting, column filters, summaries, derived formula columns, grouping, hidden columns, colour pills, row heights, and view settings are stored strictly in the plugin's own `.obsidian/plugins/csv-deck/data.json` (and automatically follow file renames/deletions, with dead-path cleanup on startup). Click around all day and `git diff` on your `.csv` stays empty.
 
-When you edit a cell (inline in the table, inside a row card, by dragging a Kanban card across lanes, or via the New Row form), every untouched field keeps its exact original raw text — quoting, delimiter, line endings, BOM, and trailing newline preserved verbatim. If a file cannot round-trip cleanly on open, CSV Deck opens it read-only and tells you why instead of risking data corruption.
+When you edit a cell (inline in the table, inside a row card, by dragging a Kanban card across lanes, via Find & Replace, Fill Down, or the New Row form), every untouched field keeps its exact original raw text — quoting, delimiter, line endings, BOM, and trailing newline preserved verbatim. If a file cannot round-trip cleanly on open, CSV Deck opens it read-only and tells you why instead of risking data corruption.
 
 ## Install
 
@@ -30,28 +30,68 @@ Enable **CSV Deck** under Settings → Community plugins and open any `.csv` fil
 
 ## Features
 
-- **Table, Gallery & Kanban Board views.** Switch between a virtualised spreadsheet grid, a responsive card gallery, and a drag-and-drop Kanban board with one click. Dragging a card to another lane updates that cell directly in the CSV with full undo support.
-- **Row detail card inspector.** Inspect and edit all columns of a row in a clean, grouped card view — docked beside the table on desktop (expandable to a centre card) and presented as a native bottom sheet on mobile.
-  - **Left / right switching:** swipe left/right on mobile, use the `Prev` / `Next` footer bar, or press `Alt+←` / `Alt+→` on desktop.
-  - **1-tap links & colour pills:** pure URL fields render as clickable link cards (with an edit button when you want to change the raw URL); `[[wikilinks]]` open notes directly; pill columns offer a 1-tap colour-coded dropdown populated live from existing values.
+### Views & reading experience
+- **Table, Gallery & Kanban Board views.** Switch between a virtualised horizontal-first spreadsheet grid, a responsive card gallery (with automatic image cover thumbnails), and a drag-and-drop Kanban board (`Alt+1` / `Alt+2` / `Alt+3`). Dragging or shifting a Kanban card across lanes writes directly to the CSV with full undo support.
+- **Row detail card inspector.** Inspect and edit all columns of a row in a clean, grouped property sheet — docked beside the table on desktop (expandable to a centre card) and presented as a unified iOS-style bottom sheet on mobile.
+  - **Smart header & switching:** swipe left/right on mobile, click `Prev` / `Next`, or use keyboard arrows / `[` `]` / `Alt+←/→`.
+  - **Rich field previews:** pure URLs render as 1-tap link cards; image URLs and `![[image.png]]` vault embeds show clickable thumbnails; `[[wikilinks]]` open notes directly with Page Preview; pill columns offer a 1-tap colour-coded dropdown.
   - **Zero clutter:** empty fields automatically tuck behind a collapsible disclosure.
-- **Visual Filter Builder & expressions.** Build multi-column filters with a structured popover (or mobile bottom sheet) supporting `contains`, `is`, `is not`, `>`, `>=`, `<`, `<=`, `is empty`, and `is not empty`, alongside power-user expressions (`10..20`, `/regex/`, `and`/`or`) in the optional header filter row.
-- **New row card modal.** Add records comfortably on wide tables and phones via a vertical card form with live colour pill chips, boolean checkboxes, and `Cmd/Ctrl+Enter` submit.
-- **Auto-fit column width & live selection stats.** Double-click any column resize handle to auto-fit its width (CJK-aware), and drag across multiple cells to see live `Selected · Sum · Avg` stats in the status bar.
-- **Mobile-first compact chrome.** A single slim top bar keeps search and view tools tucked away until needed, giving maximum viewport height to your data on phones. URL cells also include a 1-tap open-link button.
-- **Group by column & row density.** Group rows into collapsible sections with counts and live group subtotals; choose from 4 row heights (Short, Medium, Tall, Extra tall) with smooth virtualised scrolling.
-- **Derived formula columns & footer summaries.** Compute extra read-only formula columns and per-column summaries without modifying the CSV file. See [docs/formulas.md](docs/formulas.md).
-- **Spreadsheet editing ergonomics.** Multi-column sort (with explicit **Write order to file**), range copy/paste, checkboxes, pill autocomplete, `Cmd/Ctrl+Z` undo, and two-way Markdown pipe table conversion.
-- **Automatic English & Chinese UI.** Follows Obsidian's language setting automatically with zero configuration.
+- **Theme-adaptive Linear UI.** Custom duotone icons and surface styling derive live from Obsidian's CSS variables (`--interactive-accent`, `--text-accent`, `--background-primary`, etc.) across light, dark, and community themes.
+
+### Deep Obsidian integration
+- **Markdown `![[file.csv]]` live embeds.** Embed any `.csv` file inside a Markdown note to render a clean, live-updating read-only preview table with a 1-click **Open in CSV Deck** button.
+- **`[[Wikilink]]` highlighting, Page Preview & live `[[` autocomplete.** Inline `[[notes]]` highlight inside table cells, support native Obsidian **Page Preview** on hover and `Mod+click` new-tab/split open, and pop up live Vault note autocomplete as soon as you type `[[` in any cell or card editor.
+- **Drag notes from File Explorer.** Drop any `.md` file from Obsidian's File Explorer straight onto a table cell to insert `[[Note]]`.
+- **Native menus, controls & desktop status bar.** Integrates with File Explorer right-click menus (**New CSV file** on folders, **Copy as Markdown table** on `.csv` files), pane `⋯` menus, Obsidian's native `SearchComponent` / toggle / dropdown skins, and the desktop bottom status bar.
+
+### Fast data cleaning & analysis
+- **Visual Filter Builder & Filtered Export.** Build multi-column filters (`contains`, `is`, `is not`, `>`, `>=`, `<`, `<=`, `is empty`, `is not empty`) or power-user expressions (`10..20`, `/regex/`, `and`/`or`), then **Export filtered rows to a new CSV** or **Copy filtered rows as Markdown** in one click.
+- **Find & Replace (`Cmd/Ctrl+H`).** Search and replace across all editable columns or a single column, optionally restricted to filtered rows, with live match counts and single-step `Cmd/Ctrl+Z` undo.
+- **Native Quick Jump (`Cmd/Ctrl+G` & `Cmd/Ctrl+Shift+G`).** Fuzzy-jump to any visible row or column using Obsidian's native `FuzzySuggestModal`.
+- **Drag column headers to reorder.** Drag any column header left or right to reorder columns directly in the CSV; double-click any resize edge to auto-fit column width (CJK-aware).
+- **Spreadsheet ergonomics.** `Cmd/Ctrl+D` Fill Down, `Cmd/Ctrl+Enter` range fill, live `Selected · Sum · Avg` stats on range drag, multi-column sorting (with explicit **Write order to file**), derived formula columns ([docs/formulas.md](docs/formulas.md)), footer & group summaries, checkboxes, and range TSV copy/paste.
+- **Automatic English & Chinese UI.** Follows Obsidian's language setting (`getLanguage()`) automatically with zero configuration.
+
+## Keyboard shortcuts
+
+| Context | Shortcut | Action |
+| --- | --- | --- |
+| **Global** | `Cmd/Ctrl + F` | Focus search bar (or field search when inside row card) |
+| | `Cmd/Ctrl + H` | Open Find & Replace |
+| | `Cmd/Ctrl + G` / `Cmd/Ctrl + Shift + G` | Quick jump to row / Quick jump to column |
+| | `Alt + 1` / `Alt + 2` / `Alt + 3` | Switch to Table / Gallery / Board view |
+| | `Alt + I` | Toggle row details panel |
+| | `Alt + N` | Open New Row card modal |
+| | `Cmd/Ctrl + Z` / `Cmd/Ctrl + Shift + Z` | Undo / Redo CSV edits |
+| **Table** | `↑` `↓` `←` `→` / `Tab` / `Shift+Tab` | Move active cell (auto-scrolls vertically & horizontally) |
+| | `Cmd/Ctrl + ↑/↓/←/→` / `Home` / `End` | Jump to first/last row or column |
+| | `Shift + Arrows` / `Shift + Space` / `Cmd/Ctrl + A` | Extend selection / select row / select all |
+| | `Space` | Toggle checkbox, or open/close row details card |
+| | `Enter` / `F2` / type | Edit cell (`Cmd/Ctrl + Enter` fills range) |
+| | `Cmd/Ctrl + D` | Fill down (top row of range, or cell above) |
+| **Row card** | `←` `→` `↑` `↓` / `[` `]` / `Home` `End` | Step previous/next or first/last row card |
+| | `Alt + ←/→` or `Alt + ↑/↓` | Step row cards even while typing in a field |
+| | `Esc` | Exit edit / exit centre card / close inspector |
+| **Gallery & Board** | `↑` `↓` `←` `→` / `Enter` / `Space` | Navigate cards across grid or swimlanes & open details |
+| | `Shift + ←` / `Shift + →` (Board) | Move focused Kanban card to the left/right lane |
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| Convert Markdown table to a CSV file | Converts the pipe table under your cursor into a `.csv` file beside the note |
-| Toggle between the table and the plain text | Switches between CSV Deck and the raw text editor |
-| Toggle row details panel | Opens or closes the row card inspector |
-| Toggle between table and gallery view | Switches between the table grid and the card gallery |
+All major actions are registered in Obsidian's Command Palette and can be bound to custom hotkeys in **Settings → Hotkeys**:
+
+- Create new CSV file
+- Convert Markdown table to a CSV file
+- Add a new row
+- Search in current CSV
+- Find and replace
+- Fill down
+- Jump to row / Jump to column
+- Switch to table / gallery / board view
+- Toggle row details panel
+- Clear all filters
+- Export filtered rows to new CSV
+- Copy filtered rows as Markdown / Copy as Markdown table
+- Toggle between the table and the plain text
 
 ## Privacy & offline guarantee
 

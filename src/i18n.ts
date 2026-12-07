@@ -1,12 +1,18 @@
 /**
  * Lightweight automatic English / Chinese localisation.
  *
- * Reads Obsidian's language preference (`localStorage['language']`, falling
- * back to `<html lang>` and `navigator.language`) with zero settings or extra
- * storage. English stays the default for every other locale.
+ * Uses Obsidian's `getLanguage()` (injected at plugin load via `setAppLanguage`)
+ * with `<html lang>` and `navigator.language` fallbacks, keeping this module
+ * free of direct Obsidian runtime imports so unit tests run in plain Node.
  */
 
 export type Locale = 'en' | 'zh';
+
+let appLanguage: string | null = null;
+
+export function setAppLanguage(language: string | null): void {
+	appLanguage = language;
+}
 
 const MESSAGES = {
 	// View switcher & toolbar
@@ -136,6 +142,182 @@ const MESSAGES = {
 	selectedLabel: { en: 'Selected', zh: '已选' },
 	sumLabel: { en: 'Sum', zh: '求和' },
 	avgLabel: { en: 'Avg', zh: '均值' },
+	delimComma: { en: 'comma separated', zh: '逗号分隔' },
+	delimSemicolon: { en: 'semicolon separated', zh: '分号分隔' },
+	delimTab: { en: 'tab separated', zh: '制表符分隔' },
+	delimPipe: { en: 'pipe separated', zh: '竖线分隔' },
+
+	// Native menus & file actions
+	newCsvFile: { en: 'New CSV file', zh: '新建 CSV 表格' },
+	newCsvNameLabel: { en: 'File name', zh: '文件名' },
+	newCsvDefaultName: { en: 'Untitled', zh: '未命名表格' },
+	copyAsMarkdown: { en: 'Copy as Markdown table', zh: '复制为 Markdown 表格' },
+	copyFilteredMarkdown: { en: 'Copy filtered rows as Markdown', zh: '复制筛选结果为 Markdown' },
+	exportFilteredCsv: { en: 'Export filtered rows to new CSV…', zh: '导出筛选结果为新 CSV…' },
+	exportFilteredTitle: { en: 'Export filtered rows', zh: '导出筛选结果' },
+	exportFilteredCta: { en: 'Export', zh: '导出' },
+	exportCsvShort: { en: 'Export CSV', zh: '导出 CSV' },
+	openInCsvDeck: { en: 'Open in CSV Deck', zh: '在 CSV Deck 中打开' },
+	fillDownCommand: { en: 'Fill down', zh: '向下填充' },
+	openImageTip: { en: 'Click to open full image', zh: '点击查看大图' },
+	editAsText: { en: 'Edit as plain text', zh: '以纯文本编辑' },
+	backToTable: { en: 'Back to table view', zh: '返回表格视图' },
+	clearFilters: { en: 'Clear all filters', zh: '清除所有筛选' },
+	copiedMarkdownNotice: { en: 'Copied as a Markdown table.', zh: '已复制为 Markdown 表格。' },
+	nothingToUndo: { en: 'Nothing left to undo in this file.', zh: '当前文件没有可撤销的操作。' },
+	noMarkdownTableHere: { en: 'No Markdown table here.', zh: '光标所在位置没有 Markdown 表格。' },
+
+	// Find & Replace
+	findAndReplace: { en: 'Find and replace…', zh: '查找并替换…' },
+	findAndReplaceTitle: { en: 'Find and replace', zh: '查找并替换' },
+	findLabel: { en: 'Find', zh: '查找内容' },
+	findPlaceholder: { en: 'Text to find…', zh: '输入要查找的文本…' },
+	replaceLabel: { en: 'Replace with', zh: '替换为' },
+	replacePlaceholder: { en: 'Replacement text…', zh: '输入替换后的文本（留空则删除）…' },
+	scopeColumnLabel: { en: 'Column', zh: '作用列' },
+	allColumnsOption: { en: 'All editable columns', zh: '全部可编辑列' },
+	caseSensitiveLabel: { en: 'Match case', zh: '区分大小写' },
+	filteredOnlyLabel: { en: 'Filtered rows only', zh: '仅替换当前筛选出的行' },
+	replaceAllCta: { en: 'Replace all', zh: '全部替换' },
+	noMatchesFound: { en: 'No matches found.', zh: '未找到匹配内容。' },
+	enterFindText: { en: 'Enter text to search for.', zh: '请输入要查找的内容。' },
+
+	// Quick Jump
+	jumpToRow: { en: 'Jump to row…', zh: '快速跳转到行…' },
+	jumpToColumn: { en: 'Jump to column…', zh: '快速跳转到列…' },
+	jumpRowPlaceholder: { en: 'Type to jump to any visible row…', zh: '输入关键词或行号快速跳转…' },
+	jumpColPlaceholder: { en: 'Type to jump to any column…', zh: '输入列名快速跳转…' },
+
+	// Column & Row Context Menus
+	sortAscending: { en: 'Sort ascending', zh: '升序排列' },
+	sortDescending: { en: 'Sort descending', zh: '降序排列' },
+	thenSortAsc: { en: 'Then by this, ascending', zh: '次级升序排列' },
+	thenSortDesc: { en: 'Then by this, descending', zh: '次级降序排列' },
+	removeFromSort: { en: 'Remove from sort', zh: '从此列移除排序' },
+	sortColumnAs: { en: 'Column type', zh: '列数据类型' },
+	typeAuto: { en: 'Auto', zh: '自动识别' },
+	typeText: { en: 'Text', zh: '文本' },
+	typeNumber: { en: 'Number', zh: '数字' },
+	typeDate: { en: 'Date', zh: '日期' },
+	typeBoolean: { en: 'Boolean', zh: '布尔值' },
+	pinUpToHere: { en: 'Pin up to this column', zh: '固定到此列' },
+	unpinFromHere: { en: 'Unpin from here', zh: '取消固定此列及之后' },
+	editFormula: { en: 'Edit formula…', zh: '编辑公式…' },
+	removeDerived: { en: 'Remove derived column', zh: '删除计算列' },
+	renameColumnMenu: { en: 'Rename column…', zh: '重命名列…' },
+	insertColLeft: { en: 'Insert column left…', zh: '在左侧插入列…' },
+	insertColRight: { en: 'Insert column right…', zh: '在右侧插入列…' },
+	moveColLeft: { en: 'Move left', zh: '向左移动' },
+	moveColRight: { en: 'Move right', zh: '向右移动' },
+	deleteColumnMenu: { en: 'Delete column', zh: '删除此列' },
+	aboveBelowInFile: { en: 'Above and below mean in the file', zh: '“上方/下方”指原文件行顺序' },
+	insertRowAbove: { en: 'Insert row above', zh: '在上方插入行' },
+	insertRowBelow: { en: 'Insert row below', zh: '在下方插入行' },
+	duplicateRow: { en: 'Duplicate row', zh: '复制该行' },
+	deleteRowMenu: { en: 'Delete row', zh: '删除此行' },
+	deleteCta: { en: 'Delete', zh: '删除' },
+	renameCta: { en: 'Rename', zh: '重命名' },
+	insertCta: { en: 'Insert', zh: '插入' },
+	addCta: { en: 'Add', zh: '添加' },
+
+	// Dialogs & Prompts
+	newColumnTitle: { en: 'New column', zh: '新增列' },
+	renameColumnTitle: { en: 'Rename column', zh: '重命名列' },
+	headerLabel: { en: 'Header', zh: '列名' },
+	newDerivedTitle: { en: 'New derived column', zh: '新增计算公式列' },
+	editDerivedTitle: { en: 'Edit derived column', zh: '编辑计算公式列' },
+	computedDefaultName: { en: 'Computed', zh: '计算列' },
+	formulaColumnName: { en: 'Column name', zh: '列名称' },
+	formulaLabel: { en: 'Formula', zh: '公式' },
+	formulaDesc: {
+		en: 'Columns go in brackets. Nothing here is ever written to the CSV.',
+		zh: '使用 [列名] 引用字段，计算结果仅在视图展示，绝不修改原 CSV 文件。',
+	},
+	formulaHelpTitle: { en: 'Columns and functions', zh: '可用列与函数参考' },
+	formulaClickToInsert: { en: 'Click a column to insert it.', zh: '点击列名即可插入到公式中。' },
+	formulaNoNamedCols: { en: 'This file has no named columns yet.', zh: '当前文件还没有命名的列。' },
+	startTableTitle: { en: 'Start a table', zh: '创建表格' },
+	startTableLabel: { en: 'Column names, separated by commas', zh: '输入列名（用英文逗号分隔）' },
+	writeSortTitle: { en: 'Write this sort into the file', zh: '将当前排序写入文件' },
+	writeSortCta: { en: 'Write it', zh: '确认写入' },
+	alreadyInOrderNotice: { en: 'The file is already in that order.', zh: '文件本身已按该顺序排列。' },
+	computedCellNotice: {
+		en: 'This column is computed. Edit its formula from the column menu.',
+		zh: '这是计算公式列，请右键表头编辑公式。',
+	},
+	rowNumbersTip: {
+		en: 'Row numbers are places in the file, not on screen',
+		zh: '行号代表该行在原 CSV 文件中的真实位置',
+	},
+	filterInputPlaceholder: { en: 'Filter…', zh: '筛选…' },
+	unnamedColumn: { en: 'Unnamed column', zh: '未命名列' },
+	computedNeverWritten: { en: 'Computed, never written to the file', zh: '公式计算列，不写入原文件' },
+	typeSetByYou: { en: 'set by you', zh: '手动指定' },
+	filterHelp: {
+		en: 'Text to look for, or an expression:\n> 80 · >= 80 · < 2026-01-01 · = done · != done\n10..20 · 2026-01-01..2026-06-30 · 80.. · ..80\nis empty · is not empty · /^a.*z$/ · !done\nJoin them with and, or, or a comma.',
+		zh: '输入关键词或筛选表达式：\n> 80 · >= 80 · < 2026-01-01 · = 完成 · != 完成\n10..20 · 2026-01-01..2026-06-30 · 80.. · ..80\nis empty（为空）· is not empty（非空）· /^a.*z$/ · !文本\n可用 and、or 或逗号组合多个条件。',
+	},
+	filterNotApplied: { en: 'This filter is not being applied.', zh: '该筛选表达式有误，当前未生效。' },
+	readOnlyNotice: {
+		en: 'This file could not be verified for byte-for-byte round-trip. Editing is disabled so nothing is altered — use "Edit as plain text" to inspect or repair it.',
+		zh: '该文件未能通过字节级往返校验，已自动开启只读保护。可点击右上角「以纯文本编辑」查看或修复。',
+	},
+
+	// Summaries
+	summaryNone: { en: 'None', zh: '无汇总' },
+	summaryCount: { en: 'Count all', zh: '总行数' },
+	summaryFilled: { en: 'Count values', zh: '非空数' },
+	summaryEmpty: { en: 'Count empty', zh: '空值数' },
+	summaryUnique: { en: 'Count unique', zh: '去重数' },
+	summaryPercentFilled: { en: 'Percent filled', zh: '填充率' },
+	summaryPercentEmpty: { en: 'Percent empty', zh: '空值率' },
+	summarySum: { en: 'Sum', zh: '求和' },
+	summaryAverage: { en: 'Average', zh: '平均值' },
+	summaryMedian: { en: 'Median', zh: '中位数' },
+	summaryMin: { en: 'Minimum', zh: '最小值' },
+	summaryMax: { en: 'Maximum', zh: '最大值' },
+	summaryRange: { en: 'Range', zh: '极差' },
+	summaryShortCount: { en: 'All', zh: '行数' },
+	summaryShortFilled: { en: 'Values', zh: '非空' },
+	summaryShortEmpty: { en: 'Empty', zh: '空值' },
+	summaryShortUnique: { en: 'Unique', zh: '去重' },
+	summaryShortPercentFilled: { en: 'Filled', zh: '填充' },
+	summaryShortPercentEmpty: { en: 'Empty', zh: '空率' },
+	summaryShortSum: { en: 'Sum', zh: '求和' },
+	summaryShortAverage: { en: 'Avg', zh: '均值' },
+	summaryShortMedian: { en: 'Median', zh: '中位' },
+	summaryShortMin: { en: 'Min', zh: '最小' },
+	summaryShortMax: { en: 'Max', zh: '最大' },
+	summaryShortRange: { en: 'Range', zh: '极差' },
+
+	// Settings
+	settingRowNumbersName: { en: 'Show row numbers', zh: '显示左侧行号' },
+	settingRowNumbersDesc: {
+		en: 'The narrow column on the left, holding each row’s place in the file. With a sort active it is the only way to see where a row really lives.',
+		zh: '在表格最左侧显示每行在原 CSV 文件中的真实行号；开启排序后也能清楚知道每一行的原始位置。',
+	},
+	settingRememberName: { en: 'Remember sorting and layout', zh: '记住排序与视图布局' },
+	settingRememberDesc: {
+		en: 'Stores sort order, pinned columns, column widths and type overrides per file inside this plugin’s data.json — never touching the CSV or creating extra files in your vault. Filters, summaries and derived formulas are also kept in data.json.',
+		zh: '将每个 CSV 的排序、固定列、列宽与类型覆盖保存在插件自身的 data.json 中，绝不修改 CSV 也不在库里生成附属文件。筛选、汇总与公式列同样保存在 data.json。',
+	},
+	settingConfirmName: { en: 'Confirm before deleting', zh: '删除前弹出确认框' },
+	settingConfirmDesc: {
+		en: 'Ask before a row or a column is deleted. Undo works either way.',
+		zh: '删除行、列或将排序写入文件前进行二次确认（无论是否开启均支持 Cmd/Ctrl+Z 撤销）。',
+	},
+	settingWidthName: { en: 'Default column width', zh: '默认列宽' },
+	settingQuoteName: { en: 'Follow the file’s quoting style', zh: '沿用原文件引号风格' },
+	settingQuoteDesc: {
+		en: 'When a file quotes every field, quote new values too. Off means quoting only where CSV syntax requires it.',
+		zh: '若原文件所有字段都带引号，新增/编辑值时也保持全引号；关闭则仅在包含逗号/换行/引号时加引号。',
+	},
+	settingResetName: { en: 'Reset all remembered view state', zh: '重置全部已记忆的视图布局' },
+	settingResetDesc: {
+		en: 'Forgets sorting, pinning, column widths and column types for every file. Column filters, summaries and derived formulas are kept.',
+		zh: '清除所有文件的排序、固定列、列宽和列类型记忆；列筛选、汇总与计算公式列会被保留。',
+	},
+	settingResetBtn: { en: 'Reset', zh: '重置' },
 } as const;
 
 export type MessageKey = keyof typeof MESSAGES;
@@ -146,7 +328,7 @@ export function detectLocale(override?: string | null): Locale {
 	}
 	const docLang = typeof document !== 'undefined' ? document.documentElement?.lang : '';
 	const navLang = typeof navigator !== 'undefined' ? navigator.language : '';
-	const raw = safeLocalStorageLang() || docLang || navLang || 'en';
+	const raw = appLanguage || docLang || navLang || 'en';
 	return raw.toLowerCase().startsWith('zh') ? 'zh' : 'en';
 }
 
@@ -162,6 +344,14 @@ export function formatMatchCount(count: number, override?: string | null): strin
 export function formatRowCount(count: number, override?: string | null): string {
 	if (detectLocale(override) === 'zh') return `${count} 行`;
 	return count === 1 ? '1 row' : `${count} rows`;
+}
+
+export function formatColCount(count: number, total?: number, override?: string | null): string {
+	const zh = detectLocale(override) === 'zh';
+	if (total !== undefined && count < total) {
+		return zh ? `${count} / ${total} 列` : `${count} of ${total} columns`;
+	}
+	return zh ? `${count} 列` : count === 1 ? '1 column' : `${count} columns`;
 }
 
 export function formatHiddenCount(count: number, override?: string | null): string {
@@ -202,11 +392,182 @@ export function formatRowNumber(row: number, override?: string | null): string {
 	return detectLocale(override) === 'zh' ? `第 ${row} 行` : `Row ${row}`;
 }
 
-function safeLocalStorageLang(): string | null {
-	try {
-		if (typeof localStorage !== 'undefined') return localStorage.getItem('language');
-	} catch {
-		return null;
+export function formatDeleteRowsTitle(count: number, override?: string | null): string {
+	if (detectLocale(override) === 'zh') return count > 1 ? `删除 ${count} 行` : '删除此行';
+	return count > 1 ? `Delete ${count} rows` : 'Delete row';
+}
+
+export function formatDeleteRowsMessage(count: number, override?: string | null): string {
+	if (detectLocale(override) === 'zh') {
+		return count > 1
+			? `将删除选中的 ${count} 行数据，可通过 Cmd/Ctrl+Z 撤销。`
+			: '将删除当前行数据，可通过 Cmd/Ctrl+Z 撤销。';
 	}
-	return null;
+	return count > 1
+		? `${count} rows will be removed. Cmd/Ctrl+Z undoes it.`
+		: 'The row will be removed. Cmd/Ctrl+Z undoes it.';
+}
+
+export function formatDeleteColumnMessage(label: string, totalRows: number, override?: string | null): string {
+	if (detectLocale(override) === 'zh') {
+		return `将删除“${label}”列以及全部 ${totalRows} 行中该列的值，可通过 Cmd/Ctrl+Z 撤销。`;
+	}
+	return `“${label}” and its value in every one of the ${totalRows} rows will be removed. Cmd/Ctrl+Z undoes it.`;
+}
+
+export function formatWriteSortMessage(
+	total: number,
+	description: string,
+	hidden: number,
+	override?: string | null,
+): string {
+	if (detectLocale(override) === 'zh') {
+		const hiddenPart = hidden > 0 ? `当前被筛选隐藏的 ${hidden} 行也会一起重排，不会被删除。` : '';
+		return `将按「${description}」的顺序重排全部 ${total} 行并写入原 CSV 文件。${hiddenPart}可通过 Cmd/Ctrl+Z 撤销。`;
+	}
+	const hiddenPart =
+		hidden > 0 ? `The ${hidden} rows the filter is hiding are sorted too, not removed. ` : '';
+	return `${total} rows will be written in this order: ${description}. ${hiddenPart}This is a change to the file, and it is the only thing sorting ever writes. Cmd/Ctrl+Z undoes it.`;
+}
+
+export function formatRowsWrittenNotice(description: string, override?: string | null): string {
+	if (detectLocale(override) === 'zh') return `已按「${description}」顺序写入文件。`;
+	return `Rows written in ${description} order.`;
+}
+
+export function formatShowMore(shown: number, total: number, override?: string | null): string {
+	if (detectLocale(override) === 'zh') return `加载更多（已显示 ${shown} / ${total} 条）`;
+	return `Show more (${shown} of ${total} shown)`;
+}
+
+export function formatEmbedMoreRows(remaining: number, override?: string | null): string {
+	if (detectLocale(override) === 'zh') return `还有 ${remaining} 行未展示，点击右上角打开完整表格`;
+	return `+${remaining} more ${remaining === 1 ? 'row' : 'rows'} — open in CSV Deck to view all`;
+}
+
+export function formatFindMatches(matches: number, cells: number, override?: string | null): string {
+	if (detectLocale(override) === 'zh') return `找到 ${matches} 处匹配（共 ${cells} 个单元格）`;
+	return `${matches} ${matches === 1 ? 'match' : 'matches'} across ${cells} ${cells === 1 ? 'cell' : 'cells'}`;
+}
+
+export function formatReplacedNotice(matches: number, cells: number, override?: string | null): string {
+	if (detectLocale(override) === 'zh') return `已替换 ${matches} 处（共修改 ${cells} 个单元格），可 Cmd/Ctrl+Z 撤销。`;
+	return `Replaced ${matches} ${matches === 1 ? 'match' : 'matches'} in ${cells} ${cells === 1 ? 'cell' : 'cells'}.`;
+}
+
+export function formatExportedCsvNotice(rowCount: number, path: string, override?: string | null): string {
+	if (detectLocale(override) === 'zh') return `已导出 ${rowCount} 行到 ${path}`;
+	return `Exported ${rowCount} ${rowCount === 1 ? 'row' : 'rows'} to ${path}.`;
+}
+
+export function formatTableToCsvNotice(rowCount: number, path: string, override?: string | null): string {
+	if (detectLocale(override) === 'zh') return `已将 ${rowCount} 行写入 ${path}（原笔记未修改）。`;
+	return `${rowCount} rows written to ${path}. The note is unchanged.`;
+}
+
+export function formatOpenUrlTip(target: string, override?: string | null): string {
+	return detectLocale(override) === 'zh' ? `打开链接 ${target}` : `Open ${target}`;
+}
+
+export function formatOpenNoteTip(target: string, override?: string | null): string {
+	return detectLocale(override) === 'zh' ? `打开笔记“${target}”` : `Open note “${target}”`;
+}
+
+export function formatSettingWidthDesc(min: number, max: number, override?: string | null): string {
+	if (detectLocale(override) === 'zh') {
+		return `未手动调整列宽时的默认像素宽度（${min}–${max}）。拖拽表头右边缘可调宽，双击右边缘可自适应列宽。`;
+	}
+	return `In pixels, for columns you have not resized. Drag a column’s right edge to change one, double-click that edge to auto-fit it. ${min}–${max}.`;
+}
+
+export function formatSettingDefaultsNote(
+	rowNumbersOn: boolean,
+	defaultWidth: number,
+	override?: string | null,
+): string {
+	if (detectLocale(override) === 'zh') {
+		return `默认值：行号${rowNumbersOn ? '开启' : '关闭'}，默认列宽 ${defaultWidth}px。排序与筛选仅影响视图展示，不会自动改动原 CSV 文件。`;
+	}
+	return `Defaults: row numbers ${rowNumbersOn ? 'on' : 'off'}, column width ${defaultWidth}px. Sorting a table never writes to it, whatever these are set to.`;
+}
+
+export function columnTypeLabel(type: string, override?: string | null): string {
+	switch (type) {
+		case 'auto':
+			return t('typeAuto', override);
+		case 'text':
+			return t('typeText', override);
+		case 'number':
+			return t('typeNumber', override);
+		case 'date':
+			return t('typeDate', override);
+		case 'boolean':
+			return t('typeBoolean', override);
+		default:
+			return type;
+	}
+}
+
+export function summaryMenuLabel(kind: string, override?: string | null): string {
+	switch (kind) {
+		case 'none':
+			return t('summaryNone', override);
+		case 'count':
+			return t('summaryCount', override);
+		case 'filled':
+			return t('summaryFilled', override);
+		case 'empty':
+			return t('summaryEmpty', override);
+		case 'unique':
+			return t('summaryUnique', override);
+		case 'percentFilled':
+			return t('summaryPercentFilled', override);
+		case 'percentEmpty':
+			return t('summaryPercentEmpty', override);
+		case 'sum':
+			return t('summarySum', override);
+		case 'average':
+			return t('summaryAverage', override);
+		case 'median':
+			return t('summaryMedian', override);
+		case 'min':
+			return t('summaryMin', override);
+		case 'max':
+			return t('summaryMax', override);
+		case 'range':
+			return t('summaryRange', override);
+		default:
+			return kind;
+	}
+}
+
+export function summaryShortLabel(kind: string, override?: string | null): string {
+	switch (kind) {
+		case 'count':
+			return t('summaryShortCount', override);
+		case 'filled':
+			return t('summaryShortFilled', override);
+		case 'empty':
+			return t('summaryShortEmpty', override);
+		case 'unique':
+			return t('summaryShortUnique', override);
+		case 'percentFilled':
+			return t('summaryShortPercentFilled', override);
+		case 'percentEmpty':
+			return t('summaryShortPercentEmpty', override);
+		case 'sum':
+			return t('summaryShortSum', override);
+		case 'average':
+			return t('summaryShortAverage', override);
+		case 'median':
+			return t('summaryShortMedian', override);
+		case 'min':
+			return t('summaryShortMin', override);
+		case 'max':
+			return t('summaryShortMax', override);
+		case 'range':
+			return t('summaryShortRange', override);
+		default:
+			return '';
+	}
 }

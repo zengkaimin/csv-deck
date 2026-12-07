@@ -1,8 +1,8 @@
 {
 	"id": "csv-deck",
 	"name": "CSV Deck",
-	"version": "1.0.0",
-	"minAppVersion": "1.8.0",
+	"version": "1.2.0",
+	"minAppVersion": "1.8.7",
 	"description": "Browse and edit CSV files as a table, card gallery, Kanban board, or swipeable detail sheet. Views never touch the file; edits write back byte-for-byte.",
 	"author": "zengkaimin",
 	"authorUrl": "https://github.com/zengkaimin",

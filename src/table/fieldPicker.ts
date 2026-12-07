@@ -1,7 +1,8 @@
 import type { Component } from 'obsidian';
-import { Platform, setIcon } from 'obsidian';
+import { Platform, SearchComponent, setIcon } from 'obsidian';
 
 import { formatFieldsShown, t } from '../i18n.ts';
+import { ICONS } from '../icons.ts';
 import type { Column } from './viewModel.ts';
 
 /**
@@ -91,21 +92,50 @@ export class FieldPicker {
 				cls: 'clickable-icon csv-deck-popover-close',
 				attr: { type: 'button', 'aria-label': t('close') },
 			});
-			setIcon(closeBtn, 'lucide-x');
+			setIcon(closeBtn, ICONS.close);
 			closeBtn.addEventListener('click', () => this.close());
 		}
 
-		const search = pop.createEl('input', {
-			cls: 'csv-deck-popover-search',
-			attr: { type: 'search', placeholder: t('findField') },
-		});
-		this.searchEl = search;
-		search.addEventListener('input', () => {
-			this.query = search.value;
+		const searchComp = new SearchComponent(pop);
+		searchComp.inputEl.parentElement?.addClass('csv-deck-popover-search-wrap');
+		searchComp.setPlaceholder(t('findField'));
+		searchComp.onChange((value) => {
+			this.query = value;
 			this.renderList();
+		});
+		const search = searchComp.inputEl;
+		search.addClass('csv-deck-popover-search');
+		this.searchEl = search;
+		search.addEventListener('keydown', (event) => {
+			if (event.key === 'ArrowDown') {
+				const first = this.listEl?.querySelector<HTMLInputElement>('.csv-deck-popover-check');
+				if (first) {
+					event.preventDefault();
+					first.focus();
+				}
+			} else if (event.key === 'Enter') {
+				const first = this.listEl?.querySelector<HTMLInputElement>('.csv-deck-popover-check');
+				if (first) {
+					event.preventDefault();
+					first.click();
+				}
+			}
 		});
 
 		this.listEl = pop.createDiv({ cls: 'csv-deck-popover-list' });
+		this.listEl.addEventListener('keydown', (event) => {
+			if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+			const checks = Array.from(this.listEl?.querySelectorAll<HTMLInputElement>('.csv-deck-popover-check') ?? []);
+			const current = event.target instanceof HTMLInputElement ? checks.indexOf(event.target) : -1;
+			if (current < 0) return;
+			event.preventDefault();
+			if (event.key === 'ArrowUp' && current === 0) {
+				this.searchEl?.focus();
+				return;
+			}
+			const next = checks[Math.max(0, Math.min(checks.length - 1, current + (event.key === 'ArrowDown' ? 1 : -1)))];
+			next?.focus();
+		});
 		this.renderList();
 
 		const footer = pop.createDiv({ cls: 'csv-deck-popover-footer' });
@@ -192,18 +222,10 @@ export class FieldPicker {
 		for (const column of matching) {
 			const visible = !this.hidden.has(column.key);
 			const row = list.createEl('label', { cls: 'csv-deck-popover-item' });
-			const checkbox = row.createEl('input', {
-				cls: 'csv-deck-popover-check',
-				attr: { type: 'checkbox' },
-			});
-			checkbox.checked = visible;
-			checkbox.addEventListener('change', () => {
-				this.host.onToggleColumn(column.key);
-			});
 
 			if (column.computed) {
 				const mark = row.createSpan({ cls: 'csv-deck-popover-mark' });
-				setIcon(mark, 'lucide-calculator');
+				setIcon(mark, ICONS.formula);
 			}
 
 			const name = row.createSpan({
@@ -211,6 +233,21 @@ export class FieldPicker {
 				text: column.name || `Column ${column.index + 1}`,
 			});
 			if (!column.name) name.addClass('is-unnamed');
+
+			const toggle = row.createDiv({
+				cls: visible
+					? 'checkbox-container is-enabled csv-deck-popover-toggle'
+					: 'checkbox-container csv-deck-popover-toggle',
+			});
+			const checkbox = toggle.createEl('input', {
+				cls: 'csv-deck-popover-check',
+				attr: { type: 'checkbox', tabindex: '0' },
+			});
+			checkbox.checked = visible;
+			checkbox.addEventListener('change', () => {
+				toggle.toggleClass('is-enabled', checkbox.checked);
+				this.host.onToggleColumn(column.key);
+			});
 		}
 	}
 }
