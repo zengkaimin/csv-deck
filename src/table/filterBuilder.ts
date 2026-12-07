@@ -1,0 +1,360 @@
+import type { Component } from 'obsidian';
+import { Platform, setIcon } from 'obsidian';
+
+import type { MessageKey } from '../i18n.ts';
+import { t } from '../i18n.ts';
+import type { FilterOperator } from './filterBuilderModel.ts';
+import {
+	FILTER_OPERATORS,
+	composeFilterExpression,
+	operatorNeedsValue,
+	parseSimpleFilter,
+} from './filterBuilderModel.ts';
+import type { Column } from './viewModel.ts';
+
+/**
+ * Airtable-style visual Filter Builder popover (and bottom sheet on phones).
+ *
+ * Operates strictly in memory on the active session's filter map — never writes
+ * extra files or extra data.json metadata.
+ */
+
+const OPERATOR_LABELS: Record<FilterOperator, MessageKey> = {
+	contains: 'opContains',
+	not_contains: 'opNotContains',
+	equals: 'opEquals',
+	not_equals: 'opNotEquals',
+	gt: 'opGt',
+	gte: 'opGte',
+	lt: 'opLt',
+	lte: 'opLte',
+	is_empty: 'opIsEmpty',
+	is_not_empty: 'opIsNotEmpty',
+};
+
+export interface FilterBuilderHost {
+	readonly component: Component;
+	onApplyFilter(columnKey: string, expression: string): void;
+	onClearAll(): void;
+	onToggleHeaderRow(): void;
+	onClose?(): void;
+}
+
+interface DraftRow {
+	id: number;
+	columnKey: string;
+	rawMode: boolean;
+	operator: FilterOperator;
+	value: string;
+	rawExpression: string;
+}
+
+export class FilterBuilder {
+	private readonly root: HTMLElement;
+	private readonly host: FilterBuilderHost;
+	private backdropEl: HTMLElement | null = null;
+	private el: HTMLElement | null = null;
+	private listEl: HTMLElement | null = null;
+	private headerToggleEl: HTMLInputElement | null = null;
+	private anchorEl: HTMLElement | null = null;
+
+	private columns: readonly Column[] = [];
+	private drafts: DraftRow[] = [];
+	private nextId = 1;
+	private headerRowVisible = false;
+
+	private readonly onDocPointerDown = (event: PointerEvent): void => {
+		const target = event.target instanceof HTMLElement ? event.target : null;
+		if (!target || !this.el) return;
+		if (this.el.contains(target) || this.anchorEl?.contains(target)) return;
+		this.close();
+	};
+
+	private readonly onDocKeyDown = (event: KeyboardEvent): void => {
+		if (event.key !== 'Escape' || !this.el) return;
+		event.preventDefault();
+		event.stopPropagation();
+		this.close();
+	};
+
+	constructor(root: HTMLElement, host: FilterBuilderHost) {
+		this.root = root;
+		this.host = host;
+	}
+
+	get isOpen(): boolean {
+		return this.el !== null;
+	}
+
+	toggle(
+		anchor: HTMLElement,
+		columns: readonly Column[],
+		filters: Record<string, string>,
+		headerRowVisible: boolean,
+	): void {
+		if (this.el) {
+			this.close();
+			return;
+		}
+		this.open(anchor, columns, filters, headerRowVisible);
+	}
+
+	open(
+		anchor: HTMLElement,
+		columns: readonly Column[],
+		filters: Record<string, string>,
+		headerRowVisible: boolean,
+	): void {
+		this.close();
+		this.anchorEl = anchor;
+		this.columns = columns;
+		this.headerRowVisible = headerRowVisible;
+		this.drafts = this.buildDrafts(columns, filters);
+
+		if (Platform.isMobile) {
+			const backdrop = this.root.createDiv({ cls: 'csv-deck-popover-backdrop' });
+			backdrop.addEventListener('click', () => this.close());
+			this.backdropEl = backdrop;
+		}
+
+		const pop = this.root.createDiv({ cls: 'csv-deck-popover csv-deck-filter-popover' });
+		this.el = pop;
+
+		if (Platform.isMobile) {
+			const handle = pop.createDiv({ cls: 'csv-deck-sheet-handle' });
+			handle.createSpan({ cls: 'csv-deck-sheet-pill' });
+		}
+
+		const header = pop.createDiv({ cls: 'csv-deck-popover-header' });
+		header.createSpan({ cls: 'csv-deck-popover-title', text: t('filterTitle') });
+
+		const clearBtn = header.createEl('button', {
+			cls: 'csv-deck-filter-clear-link',
+			text: t('clearAll'),
+			attr: { type: 'button' },
+		});
+		clearBtn.addEventListener('click', () => {
+			this.drafts = [];
+			this.host.onClearAll();
+			this.renderList();
+		});
+
+		if (Platform.isMobile) {
+			const closeBtn = header.createEl('button', {
+				cls: 'clickable-icon csv-deck-popover-close',
+				attr: { type: 'button', 'aria-label': t('close') },
+			});
+			setIcon(closeBtn, 'lucide-x');
+			closeBtn.addEventListener('click', () => this.close());
+		}
+
+		this.listEl = pop.createDiv({ cls: 'csv-deck-filter-list' });
+		this.renderList();
+
+		const footer = pop.createDiv({ cls: 'csv-deck-popover-footer csv-deck-filter-footer' });
+		const addBtn = footer.createEl('button', {
+			cls: 'csv-deck-filter-add-btn',
+			attr: { type: 'button' },
+		});
+		const addIcon = addBtn.createSpan({ cls: 'csv-deck-filter-add-icon' });
+		setIcon(addIcon, 'lucide-plus');
+		addBtn.createSpan({ text: t('addFilter') });
+		addBtn.disabled = columns.length === 0;
+		addBtn.addEventListener('click', () => this.addDraftRow());
+
+		const headerToggleLabel = footer.createEl('label', { cls: 'csv-deck-filter-row-toggle' });
+		const check = headerToggleLabel.createEl('input', { attr: { type: 'checkbox' } });
+		check.checked = this.headerRowVisible;
+		check.addEventListener('change', () => {
+			this.headerRowVisible = check.checked;
+			this.host.onToggleHeaderRow();
+		});
+		this.headerToggleEl = check;
+		headerToggleLabel.createSpan({ text: t('toggleHeaderFilters') });
+
+		if (!Platform.isMobile) {
+			this.position(anchor);
+		}
+
+		document.addEventListener('pointerdown', this.onDocPointerDown, true);
+		document.addEventListener('keydown', this.onDocKeyDown, true);
+	}
+
+	syncHeaderToggle(visible: boolean): void {
+		this.headerRowVisible = visible;
+		if (this.headerToggleEl) this.headerToggleEl.checked = visible;
+	}
+
+	close(): void {
+		if (!this.el) return;
+		document.removeEventListener('pointerdown', this.onDocPointerDown, true);
+		document.removeEventListener('keydown', this.onDocKeyDown, true);
+		this.backdropEl?.remove();
+		this.backdropEl = null;
+		this.el.remove();
+		this.el = null;
+		this.listEl = null;
+		this.headerToggleEl = null;
+		this.anchorEl = null;
+		this.host.onClose?.();
+	}
+
+	private buildDrafts(columns: readonly Column[], filters: Record<string, string>): DraftRow[] {
+		const validKeys = new Set(columns.map((column) => column.key));
+		const rows: DraftRow[] = [];
+		for (const [key, expr] of Object.entries(filters)) {
+			if (!validKeys.has(key) || expr.trim() === '') continue;
+			const simple = parseSimpleFilter(expr);
+			if (simple) {
+				rows.push({
+					id: this.nextId++,
+					columnKey: key,
+					rawMode: false,
+					operator: simple.operator,
+					value: simple.value,
+					rawExpression: expr,
+				});
+			} else {
+				rows.push({
+					id: this.nextId++,
+					columnKey: key,
+					rawMode: true,
+					operator: 'contains',
+					value: '',
+					rawExpression: expr,
+				});
+			}
+		}
+		return rows;
+	}
+
+	private addDraftRow(): void {
+		const used = new Set(this.drafts.map((row) => row.columnKey));
+		const picked = this.columns.find((column) => !used.has(column.key)) ?? this.columns[0];
+		if (!picked) return;
+		this.drafts.push({
+			id: this.nextId++,
+			columnKey: picked.key,
+			rawMode: false,
+			operator: 'contains',
+			value: '',
+			rawExpression: '',
+		});
+		this.renderList();
+		const lastInput = this.listEl?.querySelector<HTMLInputElement>('.csv-deck-filter-row-card:last-child input');
+		lastInput?.focus();
+	}
+
+	private applyDraft(draft: DraftRow): void {
+		const expr = draft.rawMode
+			? draft.rawExpression.trim()
+			: composeFilterExpression(draft.operator, draft.value);
+		this.host.onApplyFilter(draft.columnKey, expr);
+	}
+
+	private renderList(): void {
+		const list = this.listEl;
+		if (!list) return;
+		list.empty();
+
+		if (this.drafts.length === 0) {
+			list.createDiv({ cls: 'csv-deck-popover-empty', text: t('noFiltersYet') });
+			return;
+		}
+
+		for (const draft of this.drafts) {
+			const row = list.createDiv({ cls: 'csv-deck-filter-row-card' });
+
+			// Column dropdown
+			const colSelect = row.createEl('select', { cls: 'csv-deck-filter-select is-col' });
+			for (const column of this.columns) {
+				const opt = colSelect.createEl('option', {
+					text: column.name || `Column ${column.index + 1}`,
+					value: column.key,
+				});
+				if (column.key === draft.columnKey) opt.selected = true;
+			}
+			colSelect.addEventListener('change', () => {
+				const oldKey = draft.columnKey;
+				draft.columnKey = colSelect.value;
+				if (!this.drafts.some((other) => other !== draft && other.columnKey === oldKey)) {
+					this.host.onApplyFilter(oldKey, '');
+				}
+				this.applyDraft(draft);
+			});
+
+			if (draft.rawMode) {
+				row.createSpan({ cls: 'csv-deck-filter-raw-tag', text: t('customExpression') });
+				const input = row.createEl('input', {
+					cls: 'csv-deck-filter-val',
+					attr: { type: 'text', placeholder: t('filterValuePlaceholder') },
+				});
+				input.value = draft.rawExpression;
+				input.addEventListener('input', () => {
+					draft.rawExpression = input.value;
+					this.applyDraft(draft);
+				});
+			} else {
+				// Operator dropdown
+				const opSelect = row.createEl('select', { cls: 'csv-deck-filter-select is-op' });
+				for (const op of FILTER_OPERATORS) {
+					const opt = opSelect.createEl('option', {
+						text: t(OPERATOR_LABELS[op]),
+						value: op,
+					});
+					if (op === draft.operator) opt.selected = true;
+				}
+
+				const valInput = row.createEl('input', {
+					cls: 'csv-deck-filter-val',
+					attr: { type: 'text', placeholder: t('filterValuePlaceholder') },
+				});
+				valInput.value = draft.value;
+				valInput.toggleClass('is-hidden', !operatorNeedsValue(draft.operator));
+
+				opSelect.addEventListener('change', () => {
+					const matched = FILTER_OPERATORS.find((op) => op === opSelect.value);
+					if (!matched) return;
+					draft.operator = matched;
+					const needs = operatorNeedsValue(draft.operator);
+					valInput.toggleClass('is-hidden', !needs);
+					this.applyDraft(draft);
+					if (needs) valInput.focus();
+				});
+
+				valInput.addEventListener('input', () => {
+					draft.value = valInput.value;
+					this.applyDraft(draft);
+				});
+			}
+
+			const removeBtn = row.createEl('button', {
+				cls: 'clickable-icon csv-deck-filter-remove',
+				attr: { type: 'button', 'aria-label': t('clear') },
+			});
+			setIcon(removeBtn, 'lucide-x');
+			removeBtn.addEventListener('click', () => {
+				const removedKey = draft.columnKey;
+				this.drafts = this.drafts.filter((item) => item.id !== draft.id);
+				if (!this.drafts.some((other) => other.columnKey === removedKey)) {
+					this.host.onApplyFilter(removedKey, '');
+				}
+				this.renderList();
+			});
+		}
+	}
+
+	private position(anchor: HTMLElement): void {
+		if (!this.el) return;
+		const rootRect = this.root.getBoundingClientRect();
+		const anchorRect = anchor.getBoundingClientRect();
+		const width = Math.min(440, Math.max(300, rootRect.width - 16));
+		const left = Math.max(8, Math.min(anchorRect.left - rootRect.left, rootRect.width - width - 8));
+		const top = Math.max(8, anchorRect.bottom - rootRect.top + 6);
+		this.el.setCssProps({
+			left: `${Math.round(left)}px`,
+			top: `${Math.round(top)}px`,
+			width: `${Math.round(width)}px`,
+		});
+	}
+}
