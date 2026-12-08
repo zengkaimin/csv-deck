@@ -10,10 +10,10 @@ import {
 	DEFAULT_SETTINGS,
 	fromStored,
 	isDefaultState,
+	mergeExternalData,
 	nonLayoutStored,
 	parseData,
 	pruneFiles,
-	pruneMissingPaths,
 	renamePath,
 	toStored,
 } from './state.ts';
@@ -32,6 +32,10 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 	private statusBarEl: HTMLElement | null = null;
 	/** View state changed since `data.json` was last written. */
 	private dataDirty = false;
+	/** Settings or specific CSV paths modified locally and not yet flushed to `data.json`. */
+	private dirtySettings = false;
+	private readonly dirtyPaths = new Set<string>();
+	private readonly stateListeners = new Set<(changedPaths: ReadonlySet<string> | null) => void>();
 	private readonly persistSoon = debounce(
 		() => {
 			this.dataDirty = false;
@@ -57,6 +61,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 			this.app,
 			(processor) => this.registerMarkdownPostProcessor(processor),
 			(path) => this.viewStateFor(path),
+			(listener) => this.subscribeStateChanges(listener),
 		);
 
 		if (!Platform.isMobile) {
@@ -73,18 +78,42 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 		this.addCommands();
 		this.registerFileMenu();
 		this.followFiles();
+	}
 
-		// Garbage-collect entries for CSV files deleted or renamed outside Obsidian.
-		this.app.workspace.onLayoutReady(() => {
-			if (pruneMissingPaths(this.files, (path) => this.app.vault.getFileByPath(path) !== null)) {
-				void this.persist();
+	/**
+	 * Reloads `data.json` when another device updates it via Obsidian Sync,
+	 * iCloud, Syncthing, etc., so conditional rules, formulas, and rich field
+	 * formats apply immediately without restarting Obsidian or being overwritten
+	 * by stale in-memory state.
+	 */
+	override async onExternalSettingsChange(): Promise<void> {
+		const incoming = parseData(await this.loadData());
+		const merged = mergeExternalData(
+			{ settings: this.settings, files: this.files },
+			incoming,
+			this.dirtySettings,
+			this.dirtyPaths,
+		);
+		this.settings = merged.data.settings;
+		this.files = merged.data.files;
+
+		if (!merged.settingsChanged && merged.changedPaths.size === 0) return;
+
+		for (const leaf of this.app.workspace.getLeavesOfType(CSV_DECK_VIEW)) {
+			if (!(leaf.view instanceof CsvDeckView)) continue;
+			const path = leaf.view.file?.path ?? '';
+			if (merged.settingsChanged || (path && merged.changedPaths.has(path))) {
+				leaf.view.reloadViewState();
 			}
-		});
+		}
+
+		this.notifyStateListeners(merged.settingsChanged ? null : merged.changedPaths);
 	}
 
 	override onunload(): void {
 		this.persistSoon.cancel();
 		if (this.dataDirty) void this.persist();
+		this.stateListeners.clear();
 	}
 
 	private addCommands(): void {
@@ -375,7 +404,22 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 	}
 
 	private persist(): Promise<void> {
+		this.dirtySettings = false;
+		this.dirtyPaths.clear();
 		return this.saveData({ settings: this.settings, files: this.files });
+	}
+
+	private subscribeStateChanges(listener: (changedPaths: ReadonlySet<string> | null) => void): () => void {
+		this.stateListeners.add(listener);
+		return () => {
+			this.stateListeners.delete(listener);
+		};
+	}
+
+	private notifyStateListeners(changedPaths: ReadonlySet<string> | null): void {
+		for (const listener of this.stateListeners) {
+			listener(changedPaths);
+		}
 	}
 
 	// -------------------------------------------------------------- ViewHost
@@ -432,16 +476,22 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 		if (!isDefaultState(stored)) this.files[path] = stored;
 		pruneFiles(this.files);
 
+		this.dirtyPaths.add(path);
 		this.dataDirty = true;
 		this.persistSoon();
+		this.notifyStateListeners(new Set([path]));
 	}
 
 	async saveSettings(): Promise<void> {
+		this.dirtySettings = true;
+		this.persistSoon.cancel();
+		this.dataDirty = false;
 		await this.persist();
 		// Row numbers, widths and quoting style change what every open table does.
 		for (const leaf of this.app.workspace.getLeavesOfType(CSV_DECK_VIEW)) {
 			if (leaf.view instanceof CsvDeckView) leaf.view.refresh();
 		}
+		this.notifyStateListeners(null);
 	}
 
 	async forgetAllViewState(): Promise<void> {
@@ -451,6 +501,12 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 			if (!isDefaultState(preserved)) kept[path] = preserved;
 		}
 		this.files = kept;
-		await this.saveSettings();
+		this.persistSoon.cancel();
+		this.dataDirty = false;
+		await this.persist();
+		for (const leaf of this.app.workspace.getLeavesOfType(CSV_DECK_VIEW)) {
+			if (leaf.view instanceof CsvDeckView) leaf.view.reloadViewState();
+		}
+		this.notifyStateListeners(null);
 	}
 }

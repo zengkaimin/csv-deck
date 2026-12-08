@@ -276,6 +276,56 @@ export function renamePath(files: Record<string, StoredViewState>, from: string,
 	return true;
 }
 
+export interface MergeExternalResult {
+	data: StoredData;
+	settingsChanged: boolean;
+	changedPaths: Set<string>;
+}
+
+/**
+ * Merges a freshly loaded `data.json` (e.g. written by Obsidian Sync or iCloud
+ * from another device) with any in-flight local edits that have not flushed
+ * yet, and reports which settings or CSV paths actually changed.
+ */
+export function mergeExternalData(
+	current: StoredData,
+	incoming: StoredData,
+	dirtySettings: boolean,
+	dirtyPaths: ReadonlySet<string>,
+): MergeExternalResult {
+	const nextSettings: CsvDeckSettings = dirtySettings ? { ...current.settings } : { ...incoming.settings };
+	const settingsChanged = !sameJson(current.settings, nextSettings);
+
+	const nextFiles: Record<string, StoredViewState> = { ...incoming.files };
+	for (const path of dirtyPaths) {
+		const local = current.files[path];
+		if (local !== undefined) {
+			nextFiles[path] = local;
+		} else {
+			delete nextFiles[path];
+		}
+	}
+
+	const changedPaths = new Set<string>();
+	const allPaths = new Set([...Object.keys(current.files), ...Object.keys(nextFiles)]);
+	for (const path of allPaths) {
+		if (!sameJson(current.files[path], nextFiles[path])) {
+			changedPaths.add(path);
+		}
+	}
+
+	return {
+		data: { settings: nextSettings, files: nextFiles },
+		settingsChanged,
+		changedPaths,
+	};
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+	if (a === b) return true;
+	return JSON.stringify(a) === JSON.stringify(b);
+}
+
 export const MIN_COLUMN_WIDTH = 60;
 export const MAX_COLUMN_WIDTH = 900;
 

@@ -7,6 +7,7 @@ import {
 	MIN_COLUMN_WIDTH,
 	fromStored,
 	isDefaultState,
+	mergeExternalData,
 	nonLayoutStored,
 	parseData,
 	parseViewState,
@@ -227,5 +228,70 @@ describe('housekeeping', () => {
 
 	test('renaming a file nothing was stored for is not an error', () => {
 		assert.equal(renamePath({}, 'a.csv', 'b.csv'), false);
+	});
+});
+
+describe('mergeExternalData', () => {
+	test('adopts externally synced conditional rules and reports only changed paths', () => {
+		const current = {
+			settings: { ...DEFAULT_SETTINGS },
+			files: {
+				'tasks.csv': toStored({ ...emptyViewState(), pinned: 1 }),
+			},
+		};
+		const syncedRule = {
+			id: 'r1',
+			columnKey: 'volume',
+			operator: 'gt' as const,
+			value: '100000',
+			tone: 7,
+			scope: 'row' as const,
+		};
+		const incoming = {
+			settings: { ...DEFAULT_SETTINGS },
+			files: {
+				'tasks.csv': toStored({ ...emptyViewState(), pinned: 1 }),
+				'keywords.csv': toStored({ ...emptyViewState(), conditionalRules: [syncedRule] }),
+			},
+		};
+
+		const merged = mergeExternalData(current, incoming, false, new Set());
+		assert.equal(merged.settingsChanged, false);
+		assert.deepEqual([...merged.changedPaths], ['keywords.csv']);
+		assert.deepEqual(merged.data.files['keywords.csv']?.conditionalRules, [syncedRule]);
+	});
+
+	test('preserves pending local edits when an external sync arrives concurrently', () => {
+		const current = {
+			settings: { ...DEFAULT_SETTINGS, showRowNumbers: false },
+			files: {
+				'local.csv': toStored({ ...emptyViewState(), pinned: 2 }),
+			} as Record<string, StoredViewState>,
+		};
+		const incoming = {
+			settings: { ...DEFAULT_SETTINGS, showRowNumbers: true },
+			files: {
+				'local.csv': toStored({ ...emptyViewState(), pinned: 1 }),
+				'cleared.csv': toStored({ ...emptyViewState(), pinned: 3 }),
+				'remote.csv': toStored({ ...emptyViewState(), groupBy: 'status' }),
+			},
+		};
+
+		const merged = mergeExternalData(current, incoming, true, new Set(['local.csv', 'cleared.csv']));
+		assert.equal(merged.settingsChanged, false);
+		assert.equal(merged.data.settings.showRowNumbers, false);
+		assert.equal(merged.data.files['local.csv']?.pinned, 2);
+		assert.equal('cleared.csv' in merged.data.files, false);
+		assert.equal(merged.data.files['remote.csv']?.groupBy, 'status');
+		assert.deepEqual([...merged.changedPaths], ['remote.csv']);
+	});
+
+	test('reports settingsChanged when global settings are updated on another device', () => {
+		const current = { settings: { ...DEFAULT_SETTINGS }, files: {} };
+		const incoming = { settings: { ...DEFAULT_SETTINGS, defaultColumnWidth: 220 }, files: {} };
+		const merged = mergeExternalData(current, incoming, false, new Set());
+		assert.equal(merged.settingsChanged, true);
+		assert.equal(merged.data.settings.defaultColumnWidth, 220);
+		assert.equal(merged.changedPaths.size, 0);
 	});
 });

@@ -156,6 +156,21 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 		this.grid?.setDocument(this.doc, this.state);
 	}
 
+	/**
+	 * Reloads this file's persisted view state from `data.json` (e.g. after an
+	 * external multi-device sync or a settings reset) while keeping the
+	 * session-only search box intact.
+	 */
+	reloadViewState(): void {
+		const path = this.file?.path ?? '';
+		if (!path) return;
+		const search = this.state.search;
+		this.state = this.host.viewStateFor(path);
+		this.state.search = search;
+		if (this.doc) this.doc.quoteStyle = this.host.settings.preserveQuoteStyle ? this.detectedQuoteStyle : 'minimal';
+		this.grid?.setDocument(this.doc, this.state, true);
+	}
+
 	override clear(): void {
 		this.data = '';
 		this.doc = null;

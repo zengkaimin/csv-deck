@@ -30,10 +30,15 @@ import { CELL_ERROR, buildModel, emptyViewState, isFiltering, nextSort, sortRank
 const MAX_EMBED_ROWS = 15;
 const MAX_EMBED_COLS = 12;
 
+export type ViewStateChangeSubscriber = (
+	listener: (changedPaths: ReadonlySet<string> | null) => void,
+) => () => void;
+
 export function registerCsvEmbedPostProcessor(
 	app: App,
 	register: (processor: (el: HTMLElement, ctx: MarkdownPostProcessorContext) => void) => void,
 	getViewStateFor?: (path: string) => ViewState,
+	onViewStateChange?: ViewStateChangeSubscriber,
 ): void {
 	register((el, ctx) => {
 		const embeds = Array.from(el.querySelectorAll<HTMLElement>('.internal-embed'));
@@ -47,7 +52,7 @@ export function registerCsvEmbedPostProcessor(
 			if (!(file instanceof TFile) || file.extension.toLowerCase() !== 'csv') continue;
 
 			embed.addClass('csv-deck-embed-host');
-			const child = new CsvEmbedChild(app, embed, file, getViewStateFor);
+			const child = new CsvEmbedChild(app, embed, file, getViewStateFor, onViewStateChange);
 			ctx.addChild(child);
 		}
 	});
@@ -57,6 +62,7 @@ class CsvEmbedChild extends MarkdownRenderChild {
 	private readonly app: App;
 	private readonly file: TFile;
 	private readonly getViewStateFor?: (path: string) => ViewState;
+	private readonly onViewStateChange?: ViewStateChangeSubscriber;
 	/** Optional temporary sort override when the reader clicks an embedded column header. */
 	private localSort: SortState[] | null = null;
 
@@ -65,11 +71,13 @@ class CsvEmbedChild extends MarkdownRenderChild {
 		containerEl: HTMLElement,
 		file: TFile,
 		getViewStateFor?: (path: string) => ViewState,
+		onViewStateChange?: ViewStateChangeSubscriber,
 	) {
 		super(containerEl);
 		this.app = app;
 		this.file = file;
 		this.getViewStateFor = getViewStateFor;
+		this.onViewStateChange = onViewStateChange;
 	}
 
 	override onload(): void {
@@ -79,6 +87,15 @@ class CsvEmbedChild extends MarkdownRenderChild {
 				if (modified.path === this.file.path) void this.render();
 			}),
 		);
+		if (this.onViewStateChange) {
+			this.register(
+				this.onViewStateChange((changedPaths) => {
+					if (changedPaths === null || changedPaths.has(this.file.path)) {
+						void this.render();
+					}
+				}),
+			);
+		}
 	}
 
 	private async render(): Promise<void> {
