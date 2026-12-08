@@ -24,7 +24,16 @@ import {
 	toggleBooleanText,
 } from './inspectorModel.ts';
 import { NoteSuggest } from './noteSuggest.ts';
-import { detectImageRef, extractLinks, pillTone, shortenUrl, splitHighlight } from './viewHelpers.ts';
+import {
+	formatCurrencyValue,
+	formatPercentValue,
+	parseMultiSelect,
+	parseProgress,
+	resolveOptionTone,
+	toggleMultiSelectValue,
+} from './richFields.ts';
+import { renderRichValue } from './richRender.ts';
+import { PILL_TONES, detectImageRef, extractLinks, shortenUrl, splitHighlight } from './viewHelpers.ts';
 import type { TableModel, ViewState } from './viewModel.ts';
 
 /**
@@ -52,6 +61,12 @@ export interface InspectorHost {
 	readonly sourcePath: string;
 	/** Distinct non-empty values currently present in a column, for pill selection. */
 	getColumnOptions(columnKey: string): string[];
+	/** Distinct tag options for a multi-select column. */
+	getMultiSelectOptions?(columnKey: string): string[];
+	/** Pins or clears a fixed colour tone for a pill/tag option. */
+	onPinOptionColor?(columnKey: string, option: string, tone: number | null): void;
+	/** User wants to generate a Markdown note from the currently inspected row. */
+	onCreateNote?(row: number): void;
 	/** User navigated to another row from the card footer or swipe gesture. */
 	onSelectRow(row: number): void;
 	/** User edited an editable field inside the card. */
@@ -71,6 +86,7 @@ interface FieldNode {
 	editable: boolean;
 	hiddenInTable: boolean;
 	asPill: boolean;
+	formatKey: string;
 	pureLink: boolean;
 	editingUrl: boolean;
 	editingPill: boolean;
@@ -209,7 +225,8 @@ export class RowInspector {
 		const pos = inspectorPosition(this.displayRows, validRow);
 		const hiddenSet = new Set(state.hidden);
 		const pillSet = new Set(state.pills);
-		const allFields = validRow !== null ? buildRowCard(model, validRow, hiddenSet, pillSet) : [];
+		const allFields =
+			validRow !== null ? buildRowCard(model, validRow, hiddenSet, pillSet, state.fieldFormats) : [];
 		this.renderedFields = allFields;
 
 		this.renderHeaderAndFooter(validRow, allFields, pos);
@@ -485,6 +502,15 @@ export class RowInspector {
 				.setDisabled(this.renderedFields.length === 0)
 				.onClick(() => void this.copyAllFields()),
 		);
+		if (this.host.onCreateNote && this.row !== null) {
+			const rowNum = this.row;
+			menu.addItem((item) =>
+				item
+					.setTitle(t('createNoteFromRow'))
+					.setIcon(ICONS.note)
+					.onClick(() => this.host.onCreateNote?.(rowNum)),
+			);
+		}
 		menu.addItem((item) =>
 			item
 				.setTitle(this.showFieldSearch ? t('hideFieldSearch') : t('findFieldMenu'))
@@ -788,6 +814,16 @@ export class RowInspector {
 			const pureLink = !field.error && isUrl(field.value);
 			const editingUrl = this.editingUrlKeys.has(field.key);
 			const editingPill = this.editingPillKeys.has(field.key);
+			const formatKey = field.fieldFormat ? `${field.fieldFormat.kind}:${field.fieldFormat.symbol ?? ''}` : '';
+			// Always rebuild rich interactive controls (multiSelect, rating, progress) so values stay live.
+			if (
+				field.fieldFormat &&
+				(field.fieldFormat.kind === 'multiSelect' ||
+					field.fieldFormat.kind === 'rating' ||
+					field.fieldFormat.kind === 'progress')
+			) {
+				return false;
+			}
 			if (
 				node.computed !== field.computed ||
 				node.editable !== editable ||
@@ -796,6 +832,7 @@ export class RowInspector {
 				node.formula !== field.formula ||
 				node.hiddenInTable !== field.hiddenInTable ||
 				node.asPill !== field.asPill ||
+				node.formatKey !== formatKey ||
 				node.pureLink !== pureLink ||
 				node.editingUrl !== editingUrl ||
 				node.editingPill !== editingPill
@@ -1004,6 +1041,7 @@ export class RowInspector {
 			editable,
 			hiddenInTable: field.hiddenInTable,
 			asPill: field.asPill,
+			formatKey: field.fieldFormat ? `${field.fieldFormat.kind}:${field.fieldFormat.symbol ?? ''}` : '',
 			pureLink,
 			editingUrl,
 			editingPill,
@@ -1049,6 +1087,71 @@ export class RowInspector {
 			return node;
 		}
 
+		const colColors = this.state?.optionColors[field.key];
+		const format = field.fieldFormat;
+
+		// Rich format: interactive multi-select pill picker.
+		if (format?.kind === 'multiSelect' && editable && !editingPill) {
+			const trigger = body.createEl('button', {
+				cls: 'csv-deck-card-pill-picker',
+				attr: { type: 'button', 'aria-label': t('multiSelectHint') },
+			});
+			const valueSlot = trigger.createSpan({ cls: 'csv-deck-card-pill-picker-value' });
+			const tags = parseMultiSelect(field.value);
+			if (tags.length > 0) {
+				renderRichValue(valueSlot, field.value, format, { colColors, searchQuery });
+			} else {
+				valueSlot.createSpan({ cls: 'csv-deck-card-pill-placeholder', text: t('multiSelectHint') });
+			}
+			const chev = trigger.createSpan({ cls: 'csv-deck-card-pill-picker-chevron' });
+			setIcon(chev, ICONS.chevronDown);
+			trigger.addEventListener('click', (event) => {
+				event.stopPropagation();
+				this.openMultiSelectMenu(event, field);
+			});
+			return node;
+		}
+
+		// Rich format: clickable 1–5 star rating.
+		if (format?.kind === 'rating') {
+			renderRichValue(body, field.value, format, {
+				interactive: editable,
+				onRate: (next) => {
+					if (this.row !== null) this.host.onEditCell(this.row, field.columnIndex, next);
+				},
+			});
+			return node;
+		}
+
+		// Rich format: interactive progress bar + range slider.
+		if (format?.kind === 'progress' && editable) {
+			const pct = parseProgress(field.value) ?? 0;
+			const progWrap = body.createDiv({ cls: 'csv-deck-card-progress-editor' });
+			const slider = progWrap.createEl('input', {
+				cls: 'csv-deck-card-progress-slider',
+				attr: { type: 'range', min: '0', max: '100', step: '5', value: String(pct) },
+			});
+			const pctLabel = progWrap.createSpan({ cls: 'csv-deck-progress-label', text: `${pct}%` });
+			slider.addEventListener('input', () => {
+				pctLabel.setText(`${slider.value}%`);
+			});
+			slider.addEventListener('change', () => {
+				if (this.row !== null) this.host.onEditCell(this.row, field.columnIndex, slider.value);
+			});
+			return node;
+		}
+
+		// Currency / percent formatted preview badge above editable number input.
+		if (format && (format.kind === 'currency' || format.kind === 'percent') && field.value.trim() !== '') {
+			const formatted =
+				format.kind === 'currency'
+					? formatCurrencyValue(field.value, format.symbol ?? '$')
+					: formatPercentValue(field.value);
+			if (formatted) {
+				body.createDiv({ cls: 'csv-deck-card-format-preview', text: formatted });
+			}
+		}
+
 		// 1-tap colour pill dropdown selector for pill columns.
 		if (field.asPill && editable && !editingPill) {
 			const trigger = body.createEl('button', {
@@ -1058,7 +1161,9 @@ export class RowInspector {
 			const valueSlot = trigger.createSpan({ cls: 'csv-deck-card-pill-picker-value' });
 			const trimmed = field.value.trim();
 			if (trimmed) {
-				const pill = valueSlot.createSpan({ cls: `csv-deck-pill is-tone-${pillTone(trimmed)}` });
+				const pill = valueSlot.createSpan({
+					cls: `csv-deck-pill is-tone-${resolveOptionTone(trimmed, colColors)}`,
+				});
 				appendHighlighted(pill, trimmed, searchQuery);
 			} else {
 				valueSlot.createSpan({ cls: 'csv-deck-card-pill-placeholder', text: t('pickOption') });
@@ -1222,6 +1327,19 @@ export class RowInspector {
 		);
 
 		if (field.value.trim() !== '') {
+			if (this.host.onPinOptionColor) {
+				const currentVal = field.value.trim();
+				const currentTone = resolveOptionTone(currentVal, this.state?.optionColors[field.key]);
+				menu.addSeparator();
+				menu.addItem((item) =>
+					item
+						.setTitle(`${t('pinOptionColor')} (${currentTone + 1}/${PILL_TONES})`)
+						.setIcon(ICONS.palette)
+						.onClick(() => {
+							this.host.onPinOptionColor?.(field.key, currentVal, (currentTone + 1) % PILL_TONES);
+						}),
+				);
+			}
 			menu.addItem((item) =>
 				item
 					.setTitle(t('clear'))
@@ -1237,12 +1355,63 @@ export class RowInspector {
 		menu.showAtMouseEvent(event);
 	}
 
-	private renderPillPreview(el: HTMLElement, value: string): void {
+	private openMultiSelectMenu(event: MouseEvent, field: RowCardField): void {
+		const options = this.host.getMultiSelectOptions?.(field.key) ?? this.host.getColumnOptions(field.key);
+		const selected = new Set(parseMultiSelect(field.value).map((tag) => tag.toLowerCase()));
+		const menu = new Menu();
+
+		for (const option of options.slice(0, 30)) {
+			menu.addItem((item) =>
+				item
+					.setTitle(option)
+					.setChecked(selected.has(option.toLowerCase()))
+					.onClick(() => {
+						if (this.row !== null) {
+							const next = toggleMultiSelectValue(field.value, option);
+							this.host.onEditCell(this.row, field.columnIndex, next);
+						}
+					}),
+			);
+		}
+
+		if (options.length > 0) menu.addSeparator();
+
+		menu.addItem((item) =>
+			item
+				.setTitle(t('addTag'))
+				.setIcon(ICONS.edit)
+				.onClick(() => {
+					this.editingPillKeys.add(field.key);
+					this.rerenderCurrent();
+					const input = this.fieldNodes.get(field.key)?.inputEl;
+					if (input) {
+						input.focus();
+						input.setSelectionRange(input.value.length, input.value.length);
+					}
+				}),
+		);
+
+		if (field.value.trim() !== '') {
+			menu.addItem((item) =>
+				item
+					.setTitle(t('clear'))
+					.setIcon(ICONS.close)
+					.onClick(() => {
+						if (this.row !== null) this.host.onEditCell(this.row, field.columnIndex, '');
+					}),
+			);
+		}
+
+		menu.showAtMouseEvent(event);
+	}
+
+	private renderPillPreview(el: HTMLElement, value: string, columnKey?: string): void {
 		el.empty();
 		const trimmed = value.trim();
 		el.toggleClass('is-hidden', trimmed === '');
 		if (!trimmed) return;
-		el.createSpan({ cls: `csv-deck-pill is-tone-${pillTone(trimmed)}`, text: trimmed });
+		const tone = resolveOptionTone(trimmed, columnKey ? this.state?.optionColors[columnKey] : undefined);
+		el.createSpan({ cls: `csv-deck-pill is-tone-${tone}`, text: trimmed });
 	}
 
 	private renderStaticValue(
@@ -1256,10 +1425,13 @@ export class RowInspector {
 		valueEl.toggleClass('is-empty', isEmpty);
 		valueEl.toggleClass('is-error', field.error !== null);
 
+		const colColors = this.state?.optionColors[field.key];
 		if (isEmpty) {
 			valueEl.setText(t('emptyPlaceholder'));
+		} else if (field.fieldFormat && field.error === null && renderRichValue(valueEl, field.value, field.fieldFormat, { colColors, searchQuery })) {
+			// Rendered by shared rich-field renderer.
 		} else if (field.asPill && field.error === null) {
-			const pill = valueEl.createSpan({ cls: `csv-deck-pill is-tone-${pillTone(field.value)}` });
+			const pill = valueEl.createSpan({ cls: `csv-deck-pill is-tone-${resolveOptionTone(field.value, colColors)}` });
 			appendHighlighted(pill, field.value, searchQuery);
 		} else {
 			appendHighlighted(valueEl, field.value, searchQuery);

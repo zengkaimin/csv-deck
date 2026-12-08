@@ -5,8 +5,11 @@ import { formatMoreFields, formatRowNumber, formatShowMore, t } from '../i18n.ts
 import { ICONS } from '../icons.ts';
 import { isUrl } from './fields.ts';
 import { appendHighlighted } from './inspector.ts';
+import type { CompiledRule } from './richFields.ts';
+import { compileConditionalRules, matchRowRuleTone, resolveOptionTone } from './richFields.ts';
+import { renderRichValue } from './richRender.ts';
 import type { RowGroup } from './viewHelpers.ts';
-import { buildGroups, detectImageRef, pillTone, shortenUrl, visibleColumnsOf } from './viewHelpers.ts';
+import { buildGroups, detectImageRef, shortenUrl, visibleColumnsOf } from './viewHelpers.ts';
 import type { Column, TableModel, ViewState } from './viewModel.ts';
 import { CELL_ERROR, isFiltering } from './viewModel.ts';
 
@@ -32,6 +35,7 @@ export interface GalleryHost {
 	onToggleGroup(groupKey: string): void;
 	onAddRow(): void;
 	onShowAllColumns(): void;
+	onClearFilters?(): void;
 }
 
 export class GalleryView {
@@ -42,6 +46,7 @@ export class GalleryView {
 	private lastState: ViewState | null = null;
 	private lastCollapsed: ReadonlySet<string> = new Set();
 	private lastHighlighted: number | null = null;
+	private compiledRules: CompiledRule[] = [];
 
 	constructor(workspaceEl: HTMLElement, host: GalleryHost) {
 		this.host = host;
@@ -69,6 +74,7 @@ export class GalleryView {
 		if (!visible) return;
 
 		this.containerEl.empty();
+		this.compiledRules = compileConditionalRules(state.conditionalRules, model.columns);
 		const columns = visibleColumnsOf(model.columns, state.hidden);
 
 		if (columns.length === 0) {
@@ -93,7 +99,14 @@ export class GalleryView {
 			empty.createDiv({
 				text: filtering ? t('noRowsMatch') : t('headerOnly'),
 			});
-			if (!filtering && !this.host.readOnly) {
+			if (filtering && this.host.onClearFilters) {
+				const btn = empty.createEl('button', {
+					cls: 'csv-deck-gallery-empty-action',
+					text: t('clearFilters'),
+					attr: { type: 'button' },
+				});
+				btn.addEventListener('click', () => this.host.onClearFilters?.());
+			} else if (!filtering && !this.host.readOnly) {
 				const btn = empty.createEl('button', {
 					cls: 'csv-deck-gallery-empty-action',
 					text: t('addRow'),
@@ -183,7 +196,8 @@ export class GalleryView {
 			setIcon(chevron, ICONS.chevronDown);
 
 			if (!group.empty && pillSet.has(groupColumn.key)) {
-				header.createSpan({ cls: `csv-deck-pill is-tone-${pillTone(group.key)}`, text: group.label });
+				const tone = resolveOptionTone(group.key, this.lastState?.optionColors[groupColumn.key]);
+				header.createSpan({ cls: `csv-deck-pill is-tone-${tone}`, text: group.label });
 			} else {
 				const label = header.createSpan({ cls: 'csv-deck-group-label', text: group.label });
 				if (group.empty) label.addClass('is-empty');
@@ -224,6 +238,8 @@ export class GalleryView {
 		});
 		card.dataset['row'] = String(rowIndex);
 		if (inspected) card.addClass('is-inspected');
+		const rowTone = matchRowRuleTone(this.compiledRules, rowIndex, model);
+		if (rowTone !== null) card.addClass('is-rule-card', `is-rule-tone-${rowTone}`);
 
 		// Show a sleek cover image when any visible column holds an image URL or vault image embed.
 		const coverSrc = this.findCoverImage(model, columns, rowIndex);
@@ -263,14 +279,18 @@ export class GalleryView {
 					text: column.name || `Column ${column.index + 1}`,
 				});
 				const valEl = item.createDiv({ cls: `csv-deck-gallery-field-value is-${column.type}` });
-				if (value === '') {
+				const format = this.lastState?.fieldFormats[column.key];
+				const colColors = this.lastState?.optionColors[column.key];
+				if (value === '' && format?.kind !== 'rating') {
 					valEl.addClass('is-empty');
 					valEl.setText('—');
 				} else if (column.computed && value === CELL_ERROR) {
 					valEl.addClass('is-error');
 					valEl.setText(value);
+				} else if (format && renderRichValue(valEl, value, format, { colColors, searchQuery })) {
+					// Rendered by shared rich-field renderer.
 				} else if (pillSet.has(column.key)) {
-					const pill = valEl.createSpan({ cls: `csv-deck-pill is-tone-${pillTone(value)}` });
+					const pill = valEl.createSpan({ cls: `csv-deck-pill is-tone-${resolveOptionTone(value, colColors)}` });
 					appendHighlighted(pill, value, searchQuery);
 				} else if (isUrl(value)) {
 					const url = value.trim();

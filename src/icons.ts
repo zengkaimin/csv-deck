@@ -13,6 +13,9 @@ export const ICONS = {
 	table: 'csv-deck-i-table',
 	gallery: 'csv-deck-i-gallery',
 	board: 'csv-deck-i-board',
+	chart: 'csv-deck-i-chart',
+	chartLine: 'csv-deck-i-chart-line',
+	chartPie: 'csv-deck-i-chart-pie',
 	source: 'csv-deck-i-source',
 	markdown: 'csv-deck-i-markdown',
 	search: 'csv-deck-i-search',
@@ -62,6 +65,8 @@ export const ICONS = {
 	maximize: 'csv-deck-i-maximize',
 	minimize: 'csv-deck-i-minimize',
 	note: 'csv-deck-i-note',
+	palette: 'csv-deck-i-palette',
+	star: 'csv-deck-i-star',
 } as const;
 
 export type CsvDeckIcon = (typeof ICONS)[keyof typeof ICONS];
@@ -74,6 +79,9 @@ const SVG_LIBRARY: Record<CsvDeckIcon, string> = {
 	[ICONS.table]: `<rect ${D} x="13" y="16" width="74" height="21" rx="8"/><g ${S}><rect x="13" y="16" width="74" height="68" rx="12"/><line x1="13" y1="37" x2="87" y2="37"/><line x1="13" y1="60" x2="87" y2="60"/><line x1="40" y1="37" x2="40" y2="84"/></g>`,
 	[ICONS.gallery]: `<rect ${D} x="13" y="13" width="31" height="31" rx="8"/><rect ${D} x="56" y="56" width="31" height="31" rx="8"/><g ${S}><rect x="13" y="13" width="31" height="31" rx="8"/><rect x="56" y="13" width="31" height="31" rx="8"/><rect x="13" y="56" width="31" height="31" rx="8"/><rect x="56" y="56" width="31" height="31" rx="8"/></g>`,
 	[ICONS.board]: `<rect ${D} x="13" y="15" width="20" height="58" rx="6"/><rect ${D} x="40" y="15" width="20" height="38" rx="6"/><rect ${D} x="67" y="15" width="20" height="68" rx="6"/><g ${S}><rect x="13" y="15" width="20" height="58" rx="6"/><rect x="40" y="15" width="20" height="38" rx="6"/><rect x="67" y="15" width="20" height="68" rx="6"/></g>`,
+	[ICONS.chart]: `<rect ${D} x="16" y="48" width="16" height="36" rx="5"/><rect ${D} x="42" y="22" width="16" height="62" rx="5"/><rect ${D} x="68" y="36" width="16" height="48" rx="5"/><g ${S}><rect x="16" y="48" width="16" height="36" rx="5"/><rect x="42" y="22" width="16" height="62" rx="5"/><rect x="68" y="36" width="16" height="48" rx="5"/></g>`,
+	[ICONS.chartLine]: `<polygon ${D} points="18,68 40,42 62,55 84,24 84,82 18,82"/><g ${S}><path d="M14 82h72"/><path d="M18 68l22-26 22 13 22-31"/></g>`,
+	[ICONS.chartPie]: `<path ${D} d="M50 50V16a34 34 0 0 1 34 34z"/><g ${S}><circle cx="50" cy="50" r="34"/><path d="M50 16v34h34"/></g>`,
 	[ICONS.source]: `<path ${D} d="M22 14h38l18 18v54a8 8 0 0 1-8 8H22a8 8 0 0 1-8-8V22a8 8 0 0 1 8-8z"/><g ${S}><path d="M22 14h36l20 20v50a6 6 0 0 1-6 6H22a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6z"/><path d="M58 14v20h20"/><path d="M40 54l-9 9 9 9"/><path d="M56 54l9 9-9 9"/></g>`,
 	[ICONS.markdown]: `<rect ${D} x="22" y="20" width="56" height="66" rx="9"/><g ${S}><rect x="34" y="12" width="32" height="14" rx="5"/><path d="M34 19H24a6 6 0 0 0-6 6v57a6 6 0 0 0 6 6h52a6 6 0 0 0 6-6V25a6 6 0 0 0-6-6H66"/><line x1="34" y1="48" x2="66" y2="48"/><line x1="34" y1="65" x2="58" y2="65"/></g>`,
 
@@ -133,6 +141,8 @@ const SVG_LIBRARY: Record<CsvDeckIcon, string> = {
 	[ICONS.maximize]: `<g ${S}><path d="M58 18h24v24"/><line x1="56" y1="44" x2="82" y2="18"/><path d="M42 82H18V58"/><line x1="44" y1="56" x2="18" y2="82"/></g>`,
 	[ICONS.minimize]: `<g ${S}><path d="M56 20v24h24"/><line x1="82" y1="18" x2="56" y2="44"/><path d="M44 80V56H20"/><line x1="18" y1="82" x2="44" y2="56"/></g>`,
 	[ICONS.note]: `<path ${D} d="M22 14h36l20 20v50a6 6 0 0 1-6 6H22a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6z"/><g ${S}><path d="M22 14h36l20 20v50a6 6 0 0 1-6 6H22a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6z"/><path d="M58 14v20h20"/><line x1="32" y1="52" x2="68" y2="52"/><line x1="32" y1="68" x2="56" y2="68"/></g>`,
+	[ICONS.palette]: `<circle ${D} cx="50" cy="50" r="34"/><g ${S}><path d="M50 16a34 34 0 1 0 0 68c5 0 8-3 8-7 0-2-1-4-2-5s-2-3-2-5c0-4 3-7 7-7h8a15 15 0 0 0 15-15c0-16-15-29-34-29z"/><circle cx="33" cy="43" r="3" fill="currentColor" stroke="none"/><circle cx="48" cy="32" r="3" fill="currentColor" stroke="none"/><circle cx="65" cy="41" r="3" fill="currentColor" stroke="none"/></g>`,
+	[ICONS.star]: `<polygon ${D} points="50,14 61,37 86,40 68,58 72,83 50,71 28,83 32,58 14,40 39,37"/><g ${S}><polygon points="50,14 61,37 86,40 68,58 72,83 50,71 28,83 32,58 14,40 39,37"/></g>`,
 };
 
 let registered = false;

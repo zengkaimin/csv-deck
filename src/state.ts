@@ -1,7 +1,12 @@
 import type { ColumnType } from './csv/types.ts';
 import { COLUMN_TYPES } from './csv/types.ts';
+import type { ChartConfig, ChartMetric, ChartSort, ChartType } from './table/chartModel.ts';
+import { CHART_METRICS, CHART_SORTS, CHART_TYPES } from './table/chartModel.ts';
+import type { ConditionalRule, FieldFormat } from './table/richFields.ts';
+import { isFieldFormatKind, isFilterOperator } from './table/richFields.ts';
 import type { Summary } from './table/summary.ts';
 import { isSummary } from './table/summary.ts';
+import { PILL_TONES } from './table/viewHelpers.ts';
 import type { DerivedColumn, RowDensity, ViewMode, ViewState } from './table/viewModel.ts';
 import { emptyViewState } from './table/viewModel.ts';
 
@@ -111,6 +116,8 @@ export function parseViewState(raw: unknown): StoredViewState {
 	}
 
 	if (isViewMode(raw.viewMode)) state.viewMode = raw.viewMode;
+	if (typeof raw.boardColumn === 'string' && raw.boardColumn !== '') state.boardColumn = raw.boardColumn;
+	state.chart = parseChartConfig(raw.chart);
 	if (isRowDensity(raw.rowDensity)) state.rowDensity = raw.rowDensity;
 	if (Array.isArray(raw.hidden)) state.hidden = uniqueStrings(raw.hidden);
 	if (Array.isArray(raw.pills)) state.pills = uniqueStrings(raw.pills);
@@ -118,6 +125,9 @@ export function parseViewState(raw: unknown): StoredViewState {
 	state.derived = parseDerived(raw.derived);
 	state.summaries = parseSummaries(raw.summaries);
 	state.filters = parseFilters(raw.filters);
+	state.fieldFormats = parseFieldFormats(raw.fieldFormats);
+	state.optionColors = parseOptionColors(raw.optionColors);
+	state.conditionalRules = parseConditionalRules(raw.conditionalRules);
 
 	return state;
 }
@@ -132,23 +142,34 @@ export function toStored(state: ViewState): StoredViewState {
 		summaries: cleanSummaries(state.summaries),
 		filters: cleanFilters(state.filters),
 		viewMode: state.viewMode,
+		boardColumn: state.boardColumn,
+		chart: state.chart ? { ...state.chart } : null,
 		rowDensity: state.rowDensity,
 		hidden: [...state.hidden],
 		pills: [...state.pills],
 		groupBy: state.groupBy,
+		fieldFormats: cloneFieldFormats(state.fieldFormats),
+		optionColors: cloneOptionColors(state.optionColors),
+		conditionalRules: state.conditionalRules.map((rule) => ({ ...rule })),
 	};
 }
 
-/** Keeps formulas, summaries, and column filters when layout persistence is turned off or reset. */
+/** Keeps formulas, summaries, filters, and rich schema rules when layout persistence is off or reset. */
 export function nonLayoutStored(state: {
 	derived: readonly DerivedColumn[];
 	summaries: Record<string, Summary>;
 	filters: Record<string, string>;
+	fieldFormats?: Record<string, FieldFormat>;
+	optionColors?: Record<string, Record<string, number>>;
+	conditionalRules?: readonly ConditionalRule[];
 }): StoredViewState {
 	const base = toStored(emptyViewState());
 	base.derived = state.derived.map((column) => ({ ...column }));
 	base.summaries = cleanSummaries(state.summaries);
 	base.filters = cleanFilters(state.filters);
+	if (state.fieldFormats) base.fieldFormats = cloneFieldFormats(state.fieldFormats);
+	if (state.optionColors) base.optionColors = cloneOptionColors(state.optionColors);
+	if (state.conditionalRules) base.conditionalRules = state.conditionalRules.map((rule) => ({ ...rule }));
 	return base;
 }
 
@@ -166,10 +187,15 @@ export function fromStored(stored: StoredViewState | undefined): ViewState {
 		summaries: { ...stored.summaries },
 		filters: { ...stored.filters },
 		viewMode: stored.viewMode,
+		boardColumn: stored.boardColumn,
+		chart: stored.chart ? { ...stored.chart } : null,
 		rowDensity: stored.rowDensity,
 		hidden: [...stored.hidden],
 		pills: [...stored.pills],
 		groupBy: stored.groupBy,
+		fieldFormats: cloneFieldFormats(stored.fieldFormats),
+		optionColors: cloneOptionColors(stored.optionColors),
+		conditionalRules: stored.conditionalRules.map((rule) => ({ ...rule })),
 	};
 }
 
@@ -184,10 +210,15 @@ export function isDefaultState(state: StoredViewState): boolean {
 		Object.keys(state.summaries).length === 0 &&
 		Object.keys(state.filters).length === 0 &&
 		state.viewMode === 'grid' &&
+		state.boardColumn === null &&
+		state.chart === null &&
 		state.rowDensity === 'compact' &&
 		state.hidden.length === 0 &&
 		state.pills.length === 0 &&
-		state.groupBy === null
+		state.groupBy === null &&
+		Object.keys(state.fieldFormats).length === 0 &&
+		Object.keys(state.optionColors).length === 0 &&
+		state.conditionalRules.length === 0
 	);
 }
 
@@ -204,7 +235,12 @@ export function pruneFiles(files: Record<string, StoredViewState>, limit = FILE_
 
 	for (const path of paths) {
 		if (excess <= 0) return;
-		if ((files[path]?.derived.length ?? 0) === 0) {
+		const entry = files[path];
+		const hasAuthored =
+			(entry?.derived.length ?? 0) > 0 ||
+			(entry?.conditionalRules.length ?? 0) > 0 ||
+			Object.keys(entry?.fieldFormats ?? {}).length > 0;
+		if (!hasAuthored) {
 			delete files[path];
 			excess--;
 		}
@@ -253,7 +289,7 @@ function isColumnType(value: unknown): value is ColumnType {
 }
 
 function isViewMode(value: unknown): value is ViewMode {
-	return value === 'grid' || value === 'gallery';
+	return value === 'grid' || value === 'gallery' || value === 'board' || value === 'chart';
 }
 
 function isRowDensity(value: unknown): value is RowDensity {
@@ -329,6 +365,109 @@ function cleanSummaries(summaries: Record<string, Summary>): Record<string, Summ
 
 function bool(value: unknown, fallback: boolean): boolean {
 	return typeof value === 'boolean' ? value : fallback;
+}
+
+const MAX_RULES = 32;
+
+function parseChartConfig(raw: unknown): ChartConfig | null {
+	if (!isRecord(raw)) return null;
+	const groupKey = typeof raw.groupKey === 'string' && raw.groupKey !== '' ? raw.groupKey : null;
+	const valueKey = typeof raw.valueKey === 'string' && raw.valueKey !== '' ? raw.valueKey : null;
+	const metric: ChartMetric =
+		typeof raw.metric === 'string' && (CHART_METRICS as readonly string[]).includes(raw.metric)
+			? (raw.metric as ChartMetric)
+			: 'count';
+	const chartType: ChartType =
+		typeof raw.chartType === 'string' && (CHART_TYPES as readonly string[]).includes(raw.chartType)
+			? (raw.chartType as ChartType)
+			: 'bar';
+	const sort: ChartSort =
+		typeof raw.sort === 'string' && (CHART_SORTS as readonly string[]).includes(raw.sort)
+			? (raw.sort as ChartSort)
+			: 'value-desc';
+	if (groupKey === null && valueKey === null && metric === 'count' && chartType === 'bar' && sort === 'value-desc') {
+		return null;
+	}
+	return { groupKey, metric, valueKey, chartType, sort };
+}
+
+function parseFieldFormats(raw: unknown): Record<string, FieldFormat> {
+	const out: Record<string, FieldFormat> = {};
+	if (!isRecord(raw)) return out;
+	for (const [key, value] of Object.entries(raw)) {
+		if (!key || !isRecord(value) || !isFieldFormatKind(value.kind)) continue;
+		const format: FieldFormat = { kind: value.kind };
+		if (value.kind === 'currency' && typeof value.symbol === 'string' && value.symbol.trim()) {
+			format.symbol = value.symbol.trim().slice(0, 6);
+		}
+		out[key] = format;
+	}
+	return out;
+}
+
+function cloneFieldFormats(formats: Record<string, FieldFormat>): Record<string, FieldFormat> {
+	const out: Record<string, FieldFormat> = {};
+	for (const [key, format] of Object.entries(formats)) {
+		out[key] = format.symbol ? { kind: format.kind, symbol: format.symbol } : { kind: format.kind };
+	}
+	return out;
+}
+
+function parseOptionColors(raw: unknown): Record<string, Record<string, number>> {
+	const out: Record<string, Record<string, number>> = {};
+	if (!isRecord(raw)) return out;
+	for (const [colKey, map] of Object.entries(raw)) {
+		if (!colKey || !isRecord(map)) continue;
+		const clean: Record<string, number> = {};
+		for (const [optKey, tone] of Object.entries(map)) {
+			if (!optKey || typeof tone !== 'number' || !Number.isInteger(tone) || tone < 0 || tone >= PILL_TONES) continue;
+			clean[optKey.toLowerCase()] = tone;
+		}
+		if (Object.keys(clean).length > 0) out[colKey] = clean;
+	}
+	return out;
+}
+
+function cloneOptionColors(colors: Record<string, Record<string, number>>): Record<string, Record<string, number>> {
+	const out: Record<string, Record<string, number>> = {};
+	for (const [colKey, map] of Object.entries(colors)) {
+		if (Object.keys(map).length > 0) out[colKey] = { ...map };
+	}
+	return out;
+}
+
+function parseConditionalRules(raw: unknown): ConditionalRule[] {
+	const out: ConditionalRule[] = [];
+	if (!Array.isArray(raw)) return out;
+	for (const entry of raw) {
+		if (!isRecord(entry)) continue;
+		const { id, columnKey, operator, value, tone, scope } = entry;
+		if (
+			typeof id !== 'string' ||
+			!id ||
+			typeof columnKey !== 'string' ||
+			!columnKey ||
+			!isFilterOperator(operator) ||
+			typeof value !== 'string' ||
+			typeof tone !== 'number' ||
+			!Number.isInteger(tone) ||
+			tone < 0 ||
+			tone >= PILL_TONES
+		) {
+			continue;
+		}
+		if (out.some((kept) => kept.id === id)) continue;
+		out.push({
+			id: id.slice(0, 64),
+			columnKey,
+			operator,
+			value: value.slice(0, 200),
+			tone,
+			scope: scope === 'row' ? 'row' : 'cell',
+		});
+		if (out.length >= MAX_RULES) break;
+	}
+	return out;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

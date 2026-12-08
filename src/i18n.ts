@@ -318,6 +318,119 @@ const MESSAGES = {
 		zh: '清除所有文件的排序、固定列、列宽和列类型记忆；列筛选、汇总与计算公式列会被保留。',
 	},
 	settingResetBtn: { en: 'Reset', zh: '重置' },
+
+	// Chart view
+	chartView: { en: 'Chart view', zh: '统计视图' },
+
+	// Rich field formats & option colors
+	fieldDisplayMenu: { en: 'Field format', zh: '富字段样式' },
+	formatPlain: { en: 'Plain text', zh: '普通文本' },
+	formatMultiSelect: { en: 'Multi-select tags', zh: '多选彩色标签' },
+	formatRating: { en: 'Star rating (1–5)', zh: '星级评分（1–5）' },
+	formatProgress: { en: 'Progress bar (%)', zh: '进度条（%）' },
+	formatCurrency: { en: 'Currency ($ / ¥)…', zh: '货币金额（$/¥）…' },
+	formatPercent: { en: 'Percentage (%)', zh: '百分比（%）' },
+	currencySymbolTitle: { en: 'Currency symbol', zh: '设置货币符号' },
+	currencySymbolLabel: { en: 'Symbol (e.g. $, ¥, €)', zh: '符号（如 $、¥、€）' },
+	pinOptionColor: { en: 'Pin tag colour', zh: '固定标签颜色' },
+	resetOptionColor: { en: 'Auto colour', zh: '恢复自动配色' },
+	multiSelectHint: { en: 'Choose tags', zh: '选择标签' },
+	addTag: { en: 'Add custom tag…', zh: '添加新标签…' },
+	editRawText: { en: 'Edit as text…', zh: '以纯文本编辑…' },
+
+	// Conditional formatting
+	conditionalRules: { en: 'Color rules', zh: '条件高亮' },
+	conditionalRulesTitle: { en: 'Conditional highlighting', zh: '条件格式高亮规则' },
+	addRule: { en: 'Add rule', zh: '添加规则' },
+	noRulesYet: {
+		en: 'No rules yet. Highlight cells or full rows automatically when values match.',
+		zh: '暂无规则。可按数值或文本条件自动高亮单元格或整行（绝不修改原 CSV）。',
+	},
+	ruleScopeCell: { en: 'Cell', zh: '单元格' },
+	ruleScopeRow: { en: 'Row', zh: '整行' },
+	toneAccent: { en: 'Blue', zh: '蓝' },
+	toneGreen: { en: 'Green', zh: '绿' },
+	toneAmber: { en: 'Amber', zh: '橙' },
+	toneRed: { en: 'Red', zh: '红' },
+	tonePurple: { en: 'Purple', zh: '紫' },
+	tonePink: { en: 'Pink', zh: '粉' },
+	toneCyan: { en: 'Cyan', zh: '青' },
+	toneSlate: { en: 'Slate', zh: '灰' },
+
+	// Chart / Pivot view
+	chartGroupBy: { en: 'Group by', zh: '分组维度' },
+	chartMetric: { en: 'Metric', zh: '统计指标' },
+	chartValueCol: { en: 'Value column', zh: '数值列' },
+	chartMetricCount: { en: 'Count rows', zh: '行数计数' },
+	chartMetricSum: { en: 'Sum', zh: '求和' },
+	chartMetricAvg: { en: 'Average', zh: '平均值' },
+	chartMetricMin: { en: 'Minimum', zh: '最小值' },
+	chartMetricMax: { en: 'Maximum', zh: '最大值' },
+	chartTypeBar: { en: 'Bar', zh: '柱状图' },
+	chartTypeLine: { en: 'Line', zh: '折线图' },
+	chartTypePie: { en: 'Pie', zh: '饼图' },
+	chartSortValue: { en: 'Sort by value', zh: '按数值降序' },
+	chartSortLabel: { en: 'Sort by name', zh: '按名称排序' },
+	chartKpiRows: { en: 'Visible rows', zh: '当前样本行数' },
+	chartKpiGroups: { en: 'Groups', zh: '分组数量' },
+	chartKpiTotal: { en: 'Total', zh: '指标汇总' },
+	chartKpiTop: { en: 'Top group', zh: '排名第一' },
+	chartClickToFilter: { en: 'Click any row below to filter the table', zh: '点击下方任意分组可快速筛选表格' },
+	chartBreakdownTitle: { en: 'Group breakdown', zh: '分组明细（点击筛选）' },
+	copyMermaid: { en: 'Copy Mermaid', zh: '复制 Mermaid' },
+	copiedMermaidNotice: { en: 'Copied Mermaid chart block to clipboard.', zh: '已复制 Mermaid 图表代码块，可直接粘贴到笔记中。' },
+	chartPieNoPositive: {
+		en: 'Pie charts require positive values. Switch to Bar or Line to view this metric.',
+		zh: '饼图仅支持正数值，请切换为柱状图或折线图查看当前指标。',
+	},
+	chartRenderError: { en: 'Could not render chart with Obsidian Mermaid/Pele.', zh: '调用 Obsidian 图表引擎渲染失败。' },
+	chartOther: { en: 'Other', zh: '其他' },
+	chartEmpty: { en: '(Empty)', zh: '（空）' },
+
+	// Quick cell filters & active chips
+	filterByValue: { en: 'Filter by this value', zh: '仅看此值' },
+	excludeValue: { en: 'Exclude this value', zh: '排除此值' },
+	clearAllFilters: { en: 'Clear all', zh: '清空' },
+
+	// Data hygiene (dedupe, bulk edit, trim)
+	removeDuplicates: { en: 'Remove duplicate rows…', zh: '去重（删除重复行）…' },
+	dedupeTitle: { en: 'Remove duplicate rows', zh: '去除重复行' },
+	dedupeByColumn: { en: 'Compare by', zh: '去重依据' },
+	dedupeEntireRow: { en: 'Entire row (all columns)', zh: '整行完全一致' },
+	dedupeKeep: { en: 'Keep', zh: '保留策略' },
+	dedupeKeepFirst: { en: 'First occurrence', zh: '保留首次出现' },
+	dedupeKeepLast: { en: 'Last occurrence', zh: '保留最后出现' },
+	dedupeScope: { en: 'Scope', zh: '去重范围' },
+	dedupeScopeAll: { en: 'All rows', zh: '全部行' },
+	dedupeScopeFiltered: { en: 'Filtered rows only', zh: '仅当前筛选结果' },
+	dedupeIgnoreCase: { en: 'Ignore case & surrounding spaces', zh: '忽略大小写与首尾空格' },
+	dedupeNoDupes: { en: 'No duplicate rows found.', zh: '未发现重复行。' },
+	dedupeCta: { en: 'Remove duplicates', zh: '删除重复行' },
+	trimColumn: { en: 'Trim whitespace', zh: '去除首尾空格' },
+	trimNothingNotice: { en: 'No leading or trailing spaces to trim in this column.', zh: '该列没有多余的首尾空格。' },
+	bulkEditRows: { en: 'Bulk edit selected rows…', zh: '批量修改选中行…' },
+	bulkEditTitle: { en: 'Bulk edit rows', zh: '批量修改选中行' },
+	bulkEditColumn: { en: 'Column to update', zh: '要修改的列' },
+	bulkEditValue: { en: 'New value', zh: '新值（留空则清空）' },
+	bulkEditCta: { en: 'Apply to rows', zh: '批量写入' },
+
+	// Row to Markdown note
+	createNoteFromRow: { en: 'Create note from row…', zh: '转为 Markdown 笔记…' },
+	createNoteTitle: { en: 'Create Markdown note from row', zh: '从当前行生成笔记' },
+	createNoteNameLabel: { en: 'Note title', zh: '笔记标题' },
+	createNoteFolderLabel: { en: 'Folder', zh: '存放目录' },
+	createNoteLinkBack: { en: 'Write [[link]] back to column', zh: '将 [[笔记链接]] 写回本行' },
+	createNoteNoLinkBack: { en: 'Do not modify CSV', zh: '不修改原 CSV' },
+	createNoteCta: { en: 'Create & open', zh: '创建并打开' },
+
+	// Shortcuts cheat sheet & status copy
+	keyboardShortcuts: { en: 'Keyboard shortcuts', zh: '快捷键速查' },
+	shortcutsGlobal: { en: 'Global', zh: '全局' },
+	shortcutsTable: { en: 'Table grid', zh: '表格视图' },
+	shortcutsInspector: { en: 'Row detail card', zh: '行详情卡片' },
+	shortcutsCards: { en: 'Gallery & Board', zh: '画廊与看板' },
+	clickToCopyStat: { en: 'Click to copy selection stats', zh: '点击复制选区统计' },
+	copiedStatNotice: { en: 'Copied stats to clipboard.', zh: '已复制统计结果。' },
 } as const;
 
 export type MessageKey = keyof typeof MESSAGES;
@@ -539,6 +652,34 @@ export function summaryMenuLabel(kind: string, override?: string | null): string
 		default:
 			return kind;
 	}
+}
+
+export function formatDedupeSummary(duplicateCount: number, override?: string | null): string {
+	if (duplicateCount === 0) return t('dedupeNoDupes', override);
+	if (detectLocale(override) === 'zh') return `发现 ${duplicateCount} 条重复行（删除后支持 Cmd/Ctrl+Z 撤销）。`;
+	return duplicateCount === 1
+		? 'Found 1 duplicate row (undoable with Cmd/Ctrl+Z).'
+		: `Found ${duplicateCount} duplicate rows (undoable with Cmd/Ctrl+Z).`;
+}
+
+export function formatDedupeNotice(removed: number, override?: string | null): string {
+	if (detectLocale(override) === 'zh') return `已删除 ${removed} 条重复行。`;
+	return removed === 1 ? 'Removed 1 duplicate row.' : `Removed ${removed} duplicate rows.`;
+}
+
+export function formatTrimNotice(count: number, override?: string | null): string {
+	if (detectLocale(override) === 'zh') return `已清理 ${count} 个单元格的首尾空格。`;
+	return count === 1 ? 'Trimmed whitespace in 1 cell.' : `Trimmed whitespace in ${count} cells.`;
+}
+
+export function formatBulkEditNotice(rowCount: number, columnName: string, override?: string | null): string {
+	if (detectLocale(override) === 'zh') return `已批量更新 ${rowCount} 行的「${columnName}」。`;
+	return `Updated “${columnName}” across ${rowCount} row${rowCount === 1 ? '' : 's'}.`;
+}
+
+export function formatCreatedNoteNotice(fileName: string, override?: string | null): string {
+	if (detectLocale(override) === 'zh') return `已创建笔记 ${fileName}。`;
+	return `Created note ${fileName}.`;
 }
 
 export function summaryShortLabel(kind: string, override?: string | null): string {

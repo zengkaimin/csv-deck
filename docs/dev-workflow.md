@@ -1,10 +1,11 @@
 # Dev workflow
 
-How to build, run and release `csv-deck`. What the file format guarantees:
+How to build, run and release `csv-deck`. Architecture & engineering handoff:
+[handoff.md](handoff.md). What the file format guarantees:
 [csv-format.md](csv-format.md). Formula reference: [formulas.md](formulas.md).
 
 Needs Node 22.18 or later — the test suite runs TypeScript through Node's type
-stripping — and Obsidian 1.8.0 or later.
+stripping — and Obsidian 1.8.7 or later.
 
 ## Ground rule: a separate dev vault
 
@@ -20,14 +21,16 @@ makes it the case the advice is about. Use a second vault:
 ```
 ~/Git/obsidian-csv-deck/               ← the git repo
 ├── src/
-│   ├── main.ts             registration, commands, stored data, vault lifecycle
-│   ├── view.ts             the TextFileView: load, save, undo, source toggle
+│   ├── main.ts             registration, commands, file-menu, status bar, stored data
+│   ├── view.ts             the TextFileView: load, save, undo, source toggle, pane menu
+│   ├── embed.ts            Markdown `![[file.csv]]` live preview embed post-processor
 │   ├── settings.ts         the settings tab
 │   ├── state.ts            what data.json remembers per file, and its parsing
 │   ├── i18n.ts             automatic English / Chinese localisation
+│   ├── icons.ts            custom 100×100 Linear-style duotone SVG icon registry
 │   ├── history.ts          undo, as snapshots
 │   ├── modals.ts           confirm, prompt, formula editor
-│   ├── commands.ts         Markdown table → CSV file
+│   ├── commands.ts         new CSV, Markdown table ↔ CSV, filtered CSV export
 │   ├── markdownTable.ts    pipe tables in and out — no Obsidian import
 │   ├── csv/
 │   │   ├── document.ts     the in-memory shape, and why a field keeps its raw text
@@ -36,18 +39,29 @@ makes it the case the advice is about. Use a second vault:
 │   │   ├── types.ts        column type inference and comparators
 │   │   └── model.ts        every mutation the table can make
 │   └── table/
-│       ├── viewModel.ts    sort and filter → an array of row indexes
+│       ├── viewModel.ts    ViewState, sort/filter/derived model cache
 │       ├── viewHelpers.ts  densities, pills, groups, links, auto-fit, stats
+│       ├── richFields.ts   rich field parsers/formatters, option colors, conditional rules
+│       ├── chartModel.ts   pure pivot/chart aggregation engine
 │       ├── filterBuilderModel.ts visual filter clause ↔ expression bridge
+│       ├── findReplaceModel.ts   batch find & replace engine
+│       ├── inspectorModel.ts     row card model & field filtering
 │       ├── formula.ts      the derived-column expression language
 │       ├── summary.ts      the footer's sums, averages and counts
-│       ├── grid.ts         the DOM: virtualised body, delegated listeners
+│       ├── richRender.ts   shared DOM renderers for rich field formats
+│       ├── grid.ts         toolbar, virtualised body, delegated listeners
 │       ├── gallery.ts      responsive card gallery view
 │       ├── board.ts        drag-and-drop Kanban board view
+│       ├── chartView.ts    Obsidian Pele/Mermaid chart view (bar, line, pie + drill-down)
 │       ├── inspector.ts    row detail card drawer / mobile bottom sheet
+│       ├── conditionalModal.ts conditional formatting rules modal
 │       ├── filterBuilder.ts visual filter builder popover / bottom sheet
 │       ├── fieldPicker.ts  column visibility popover / bottom sheet
-│       └── createRowModal.ts vertical card form for adding new rows
+│       ├── createRowModal.ts vertical card form for adding new rows
+│       ├── findReplaceModal.ts batch find & replace modal
+│       ├── jumpModal.ts    native FuzzySuggestModal row & column jump
+│       ├── cellSuggest.ts  pill column inline autocomplete
+│       └── noteSuggest.ts  live `[[` Vault note autocomplete
 ├── tests/                  one file per module, run by node --test
 ├── scripts/
 │   ├── install-to-vault.mjs

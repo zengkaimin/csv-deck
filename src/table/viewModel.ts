@@ -2,10 +2,12 @@ import type { CsvDocument } from '../csv/document.ts';
 import { cellValue, columnCount, columnKey, headerValues } from '../csv/document.ts';
 import type { ColumnType, ResolvedType } from '../csv/types.ts';
 import { inferColumnType, preparedComparator } from '../csv/types.ts';
+import type { ChartConfig } from './chartModel.ts';
 import type { CellTest } from './filter.ts';
 import { compileFilter } from './filter.ts';
 import type { Formula, FormulaValue } from './formula.ts';
 import { FormulaError, evaluate, formatValue, parseFormula } from './formula.ts';
+import type { ConditionalRule, FieldFormat } from './richFields.ts';
 import type { Summary } from './summary.ts';
 
 /**
@@ -24,7 +26,7 @@ export interface SortState {
 	descending: boolean;
 }
 
-export type ViewMode = 'grid' | 'gallery';
+export type ViewMode = 'grid' | 'gallery' | 'board' | 'chart';
 export type RowDensity = 'compact' | 'medium' | 'tall' | 'extra';
 
 export interface ViewState {
@@ -57,8 +59,12 @@ export interface ViewState {
 	derived: DerivedColumn[];
 	/** Per-column summary shown in the footer, keyed by `columnKey`. */
 	summaries: Record<string, Summary>;
-	/** Table grid or card gallery. Purely visual, never touches the file. */
+	/** Active surface mode: table grid, gallery, Kanban board, or chart summary. */
 	viewMode: ViewMode;
+	/** Column key driving Kanban board lanes, or null to auto-pick. */
+	boardColumn: string | null;
+	/** Persisted Chart view configuration, or null for automatic defaults. */
+	chart: ChartConfig | null;
 	/** Row height density in the grid: 1, 2, 4, or 6 lines per cell. */
 	rowDensity: RowDensity;
 	/** Column keys hidden in the table grid (still shown in the row card inspector). */
@@ -67,6 +73,12 @@ export interface ViewState {
 	pills: string[];
 	/** Column key used to group visible rows into collapsible sections, or null. */
 	groupBy: string | null;
+	/** Rich field display/editing formats (multiSelect, rating, progress, currency, percent). */
+	fieldFormats: Record<string, FieldFormat>;
+	/** Fixed pill colour overrides: `columnKey -> lowercase option -> tone (0..7)`. */
+	optionColors: Record<string, Record<string, number>>;
+	/** Conditional formatting rules highlighting matching cells or full rows. */
+	conditionalRules: ConditionalRule[];
 }
 
 export interface DerivedColumn {
@@ -87,10 +99,15 @@ export function emptyViewState(): ViewState {
 		derived: [],
 		summaries: {},
 		viewMode: 'grid',
+		boardColumn: null,
+		chart: null,
 		rowDensity: 'compact',
 		hidden: [],
 		pills: [],
 		groupBy: null,
+		fieldFormats: {},
+		optionColors: {},
+		conditionalRules: [],
 	};
 }
 

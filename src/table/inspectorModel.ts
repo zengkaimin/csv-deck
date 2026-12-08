@@ -1,6 +1,7 @@
 import type { CsvDocument } from '../csv/document.ts';
 import type { ResolvedType } from '../csv/types.ts';
 import { parseBoolean } from '../csv/types.ts';
+import type { FieldFormat } from './richFields.ts';
 import type { Column, TableModel } from './viewModel.ts';
 import { CELL_ERROR } from './viewModel.ts';
 
@@ -23,6 +24,7 @@ export interface RowCardField {
 	error: string | null;
 	hiddenInTable: boolean;
 	asPill: boolean;
+	fieldFormat?: FieldFormat;
 }
 
 export interface InspectorPosition {
@@ -88,12 +90,14 @@ export function buildRowCard(
 	row: number,
 	hiddenKeys: ReadonlySet<string> = new Set(),
 	pillKeys: ReadonlySet<string> = new Set(),
+	fieldFormats: Readonly<Record<string, FieldFormat>> = {},
 ): RowCardField[] {
 	return model.columns.map((column: Column) => {
 		const value = model.values.text(row, column);
 		const computed = column.computed !== undefined;
 		const error = computed && value === CELL_ERROR ? model.values.problem(row, column) : null;
-		return {
+		const fieldFormat = fieldFormats[column.key];
+		const base: RowCardField = {
 			columnIndex: column.index,
 			key: column.key,
 			name: column.name || `Column ${column.index + 1}`,
@@ -106,6 +110,8 @@ export function buildRowCard(
 			hiddenInTable: hiddenKeys.has(column.key),
 			asPill: pillKeys.has(column.key),
 		};
+		if (fieldFormat) base.fieldFormat = fieldFormat;
+		return base;
 	});
 }
 

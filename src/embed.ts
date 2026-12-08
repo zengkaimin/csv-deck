@@ -1,25 +1,39 @@
 import type { App, MarkdownPostProcessorContext } from 'obsidian';
-import { Keymap, MarkdownRenderChild, TFile, setIcon, setTooltip } from 'obsidian';
+import { Keymap, MarkdownRenderChild, Notice, TFile, setIcon, setTooltip } from 'obsidian';
 
 import { parseCsv } from './csv/parse.ts';
-import { cellValue, columnCount } from './csv/document.ts';
 import { formatColCount, formatEmbedMoreRows, formatRowCount, t } from './i18n.ts';
 import { ICONS } from './icons.ts';
+import { toMarkdownTable } from './markdownTable.ts';
 import { isUrl } from './table/fields.ts';
-import { shortenUrl } from './table/viewHelpers.ts';
+import {
+	compileConditionalRules,
+	matchCellRuleTone,
+	matchRowRuleTone,
+	resolveOptionTone,
+} from './table/richFields.ts';
+import { renderRichValue } from './table/richRender.ts';
+import { shortenUrl, visibleColumnsOf } from './table/viewHelpers.ts';
+import type { SortState, ViewState } from './table/viewModel.ts';
+import { CELL_ERROR, buildModel, emptyViewState, isFiltering, nextSort, sortRank } from './table/viewModel.ts';
 
 /**
- * Renders `![[table.csv]]` embeds inside Markdown notes as a clean, read-only
- * Linear-styled table card with live refresh when the CSV changes and a 1-click
- * "Open in CSV Deck" button.
+ * Renders `![[table.csv]]` embeds inside Markdown notes as a rich, live-updating
+ * Linear-styled table card.
+ *
+ * Automatically inherits the CSV's saved view state from `data.json` (filters,
+ * sorting, hidden columns, derived columns, pills, pinned option colours, rich
+ * field formats, and conditional highlighting), supports temporary click-to-sort
+ * on embedded column headers, and offers 1-click Copy Markdown & Open in CSV Deck.
  */
 
-const MAX_EMBED_ROWS = 12;
+const MAX_EMBED_ROWS = 15;
 const MAX_EMBED_COLS = 12;
 
 export function registerCsvEmbedPostProcessor(
 	app: App,
 	register: (processor: (el: HTMLElement, ctx: MarkdownPostProcessorContext) => void) => void,
+	getViewStateFor?: (path: string) => ViewState,
 ): void {
 	register((el, ctx) => {
 		const embeds = Array.from(el.querySelectorAll<HTMLElement>('.internal-embed'));
@@ -33,7 +47,7 @@ export function registerCsvEmbedPostProcessor(
 			if (!(file instanceof TFile) || file.extension.toLowerCase() !== 'csv') continue;
 
 			embed.addClass('csv-deck-embed-host');
-			const child = new CsvEmbedChild(app, embed, file);
+			const child = new CsvEmbedChild(app, embed, file, getViewStateFor);
 			ctx.addChild(child);
 		}
 	});
@@ -42,11 +56,20 @@ export function registerCsvEmbedPostProcessor(
 class CsvEmbedChild extends MarkdownRenderChild {
 	private readonly app: App;
 	private readonly file: TFile;
+	private readonly getViewStateFor?: (path: string) => ViewState;
+	/** Optional temporary sort override when the reader clicks an embedded column header. */
+	private localSort: SortState[] | null = null;
 
-	constructor(app: App, containerEl: HTMLElement, file: TFile) {
+	constructor(
+		app: App,
+		containerEl: HTMLElement,
+		file: TFile,
+		getViewStateFor?: (path: string) => ViewState,
+	) {
 		super(containerEl);
 		this.app = app;
 		this.file = file;
+		this.getViewStateFor = getViewStateFor;
 	}
 
 	override onload(): void {
@@ -68,8 +91,19 @@ class CsvEmbedChild extends MarkdownRenderChild {
 		if (!this.containerEl.isConnected) return;
 
 		const doc = parseCsv(text);
-		const totalCols = columnCount(doc);
-		const bodyCount = Math.max(0, doc.rows.length - 1);
+		const baseState = this.getViewStateFor ? this.getViewStateFor(this.file.path) : emptyViewState();
+		const activeSort = this.localSort ?? baseState.sort;
+		const effectiveState: ViewState = {
+			...baseState,
+			sort: activeSort,
+			search: '',
+		};
+
+		const model = buildModel(doc, effectiveState);
+		const visibleCols = visibleColumnsOf(model.columns, effectiveState.hidden);
+		const columns = visibleCols.length > 0 ? visibleCols : model.columns;
+		const totalCols = columns.length;
+		const filtered = isFiltering(effectiveState);
 
 		this.containerEl.empty();
 		const card = this.containerEl.createDiv({ cls: 'csv-deck-embed' });
@@ -79,20 +113,45 @@ class CsvEmbedChild extends MarkdownRenderChild {
 		const iconEl = titleWrap.createSpan({ cls: 'csv-deck-embed-icon' });
 		setIcon(iconEl, ICONS.table);
 		titleWrap.createSpan({ cls: 'csv-deck-embed-title', text: this.file.basename });
+		const rowMeta = filtered
+			? `${model.visible.length}/${model.total}`
+			: formatRowCount(model.total);
 		titleWrap.createSpan({
 			cls: 'csv-deck-embed-meta',
-			text: `${formatRowCount(bodyCount)} · ${formatColCount(totalCols)}`,
+			text: `${rowMeta} · ${formatColCount(totalCols)}`,
 		});
 
-		const openBtn = head.createEl('button', {
+		const actions = head.createDiv({ cls: 'csv-deck-embed-actions' });
+
+		if (totalCols > 0 && model.visible.length > 0) {
+			const copyBtn = actions.createEl('button', {
+				cls: 'clickable-icon csv-deck-embed-copy',
+				attr: { type: 'button', 'aria-label': t('copyAsMarkdown') },
+			});
+			setIcon(copyBtn, ICONS.markdown);
+			setTooltip(copyBtn, filtered ? t('copyFilteredMarkdown') : t('copyAsMarkdown'));
+			copyBtn.addEventListener('click', (event: MouseEvent) => {
+				event.preventDefault();
+				event.stopPropagation();
+				const matrix: string[][] = [columns.map((c) => c.name)];
+				for (const rowIndex of model.visible) {
+					matrix.push(columns.map((c) => model.values.text(rowIndex, c)));
+				}
+				void navigator.clipboard.writeText(toMarkdownTable(matrix)).then(() => {
+					new Notice(t('copiedMarkdownNotice'));
+				});
+			});
+		}
+
+		const openBtn = actions.createEl('button', {
 			cls: 'csv-deck-embed-open',
 			attr: { type: 'button' },
 		});
 		const openIcon = openBtn.createSpan({ cls: 'csv-deck-embed-open-icon' });
 		setIcon(openIcon, ICONS.external);
-		openBtn.createSpan({ text: t('openInCsvDeck') });
+		openBtn.createSpan({ cls: 'csv-deck-embed-open-label', text: t('openInCsvDeck') });
 		setTooltip(openBtn, this.file.path);
-		this.registerDomEvent(openBtn, 'click', (event: MouseEvent) => {
+		openBtn.addEventListener('click', (event: MouseEvent) => {
 			event.preventDefault();
 			event.stopPropagation();
 			const leaf = this.app.workspace.getLeaf(Keymap.isModEvent(event));
@@ -104,51 +163,83 @@ class CsvEmbedChild extends MarkdownRenderChild {
 			return;
 		}
 
-		const shownCols = Math.min(totalCols, MAX_EMBED_COLS);
-		const shownRows = Math.min(bodyCount, MAX_EMBED_ROWS);
+		const shownCols = columns.slice(0, MAX_EMBED_COLS);
+		const shownRows = model.visible.slice(0, MAX_EMBED_ROWS);
+		const hasMoreCols = totalCols > shownCols.length;
+		const pillSet = new Set(effectiveState.pills);
+		const compiledRules = compileConditionalRules(effectiveState.conditionalRules, model.columns);
 
 		const scroll = card.createDiv({ cls: 'csv-deck-embed-scroll' });
 		const table = scroll.createEl('table', { cls: 'csv-deck-embed-table' });
 		const thead = table.createEl('thead');
 		const headerRow = thead.createEl('tr');
-		for (let c = 0; c < shownCols; c++) {
-			const name = cellValue(doc, 0, c).trim() || `Column ${c + 1}`;
-			headerRow.createEl('th', { text: name });
+
+		for (const col of shownCols) {
+			const th = headerRow.createEl('th', { cls: 'is-sortable' });
+			const label = th.createSpan({ text: col.name || `Column ${col.index + 1}` });
+			const rank = sortRank(activeSort, col.index);
+			if (rank) {
+				th.addClass('is-sorted');
+				const arrow = th.createSpan({ cls: 'csv-deck-embed-sort' });
+				setIcon(arrow, rank.descending ? ICONS.arrowDown : ICONS.arrowUp);
+			}
+			label.setAttr('title', t('sortByColumn'));
+			th.addEventListener('click', (event: MouseEvent) => {
+				event.preventDefault();
+				event.stopPropagation();
+				this.localSort = nextSort(activeSort, col.index, event.shiftKey);
+				void this.render();
+			});
 		}
-		if (totalCols > shownCols) {
-			headerRow.createEl('th', { cls: 'is-more-col', text: `+${totalCols - shownCols}` });
+		if (hasMoreCols) {
+			headerRow.createEl('th', { cls: 'is-more-col', text: `+${totalCols - shownCols.length}` });
 		}
 
 		const tbody = table.createEl('tbody');
-		if (shownRows === 0) {
+		if (shownRows.length === 0) {
 			const tr = tbody.createEl('tr');
 			const td = tr.createEl('td', {
 				cls: 'csv-deck-embed-empty-cell',
-				text: t('headerOnly'),
+				text: filtered ? t('noRowsMatch') : t('headerOnly'),
 			});
-			td.colSpan = shownCols + (totalCols > shownCols ? 1 : 0);
+			td.colSpan = shownCols.length + (hasMoreCols ? 1 : 0);
 		} else {
-			for (let r = 1; r <= shownRows; r++) {
+			for (const rowIndex of shownRows) {
 				const tr = tbody.createEl('tr');
-				for (let c = 0; c < shownCols; c++) {
-					const val = cellValue(doc, r, c).trim();
+				const rowTone = matchRowRuleTone(compiledRules, rowIndex, model);
+				if (rowTone !== null) tr.addClass('is-rule-row', `is-rule-tone-${rowTone}`);
+
+				for (const col of shownCols) {
+					const val = model.values.text(rowIndex, col);
 					const td = tr.createEl('td');
-					if (isUrl(val)) {
+					const cellTone = matchCellRuleTone(compiledRules, col.key, val);
+					if (cellTone !== null) td.addClass('is-rule-cell', `is-rule-tone-${cellTone}`);
+
+					const isError = col.computed !== undefined && val === CELL_ERROR;
+					const format = effectiveState.fieldFormats[col.key];
+					const colColors = effectiveState.optionColors[col.key];
+
+					if (!isError && format && renderRichValue(td, val, format, { colColors })) {
+						// Rendered by shared rich-field renderer.
+					} else if (!isError && pillSet.has(col.key) && val.trim() !== '') {
+						const tone = resolveOptionTone(val, colColors);
+						td.createSpan({ cls: `csv-deck-pill is-tone-${tone}`, text: val.trim() });
+					} else if (!isError && isUrl(val)) {
 						td.addClass('is-url');
-						td.setText(shortenUrl(val));
+						td.setText(shortenUrl(val.trim()));
 					} else {
-						td.setText(val);
+						td.setText(val.trim());
 					}
 				}
-				if (totalCols > shownCols) {
+				if (hasMoreCols) {
 					tr.createEl('td', { cls: 'is-more-col', text: '…' });
 				}
 			}
 		}
 
-		if (bodyCount > shownRows) {
+		if (model.visible.length > shownRows.length) {
 			const foot = card.createDiv({ cls: 'csv-deck-embed-foot' });
-			foot.setText(formatEmbedMoreRows(bodyCount - shownRows));
+			foot.setText(formatEmbedMoreRows(model.visible.length - shownRows.length));
 		}
 	}
 }

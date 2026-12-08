@@ -1,14 +1,17 @@
 import type { Component } from 'obsidian';
 import { Menu, Notice, setIcon, setTooltip } from 'obsidian';
 
-import { t } from '../i18n.ts';
+import { formatShowMore, t } from '../i18n.ts';
 import { ICONS } from '../icons.ts';
 import { isUrl } from './fields.ts';
 import { appendHighlighted } from './inspector.ts';
+import type { CompiledRule } from './richFields.ts';
+import { compileConditionalRules, matchRowRuleTone, resolveOptionTone } from './richFields.ts';
+import { renderRichValue } from './richRender.ts';
 import type { RowGroup } from './viewHelpers.ts';
-import { buildGroups, pickBoardColumn, pillTone, shortenUrl, visibleColumnsOf } from './viewHelpers.ts';
+import { buildGroups, pickBoardColumn, shortenUrl, visibleColumnsOf } from './viewHelpers.ts';
 import type { Column, TableModel, ViewState } from './viewModel.ts';
-import { CELL_ERROR } from './viewModel.ts';
+import { CELL_ERROR, isFiltering } from './viewModel.ts';
 
 /**
  * Session-only Kanban Board view.
@@ -29,6 +32,7 @@ export interface BoardHost {
 	onMoveCard(rowIndex: number, columnIndex: number, newValue: string): void;
 	onAddCardInLane(columnIndex: number, laneValue: string): void;
 	onChangeBoardColumn(columnKey: string): void;
+	onClearFilters?(): void;
 }
 
 export class BoardView {
@@ -40,15 +44,24 @@ export class BoardView {
 	private lanesEl!: HTMLElement;
 
 	private model: TableModel | null = null;
+	private state: ViewState | null = null;
 	private boardColumn: Column | null = null;
 	private orderedRows: number[] = [];
 	private draggedRow: number | null = null;
+	private compiledRules: CompiledRule[] = [];
+	private readonly laneLimits = new Map<string, number>();
+	private lastPreferredColumn: string | null = null;
+	private lastHighlighted: number | null = null;
 
 	constructor(workspaceEl: HTMLElement, host: BoardHost) {
 		this.host = host;
 		this.containerEl = workspaceEl.createDiv({ cls: 'csv-deck-board is-hidden' });
 		this.buildChrome();
 		this.delegate();
+	}
+
+	resetPagination(): void {
+		this.laneLimits.clear();
 	}
 
 	render(
@@ -59,8 +72,12 @@ export class BoardView {
 		visible: boolean,
 	): void {
 		this.model = model;
+		this.state = state;
+		this.lastPreferredColumn = preferredColumnKey;
+		this.lastHighlighted = highlightedRow;
 		this.containerEl.toggleClass('is-hidden', !visible);
 		if (!visible) return;
+		this.compiledRules = compileConditionalRules(state.conditionalRules, model.columns);
 
 		const pillSet = new Set(state.pills);
 		const boardCol = pickBoardColumn(model, pillSet, preferredColumnKey ?? state.groupBy);
@@ -82,7 +99,17 @@ export class BoardView {
 		const grouped = buildGroups(model, boardCol.key);
 		const groups: RowGroup[] = grouped ? grouped.groups : [];
 		if (groups.length === 0) {
-			this.lanesEl.createDiv({ cls: 'csv-deck-gallery-empty', text: t('noRowsMatch') });
+			const empty = this.lanesEl.createDiv({ cls: 'csv-deck-gallery-empty' });
+			const filtering = isFiltering(state);
+			empty.createDiv({ text: filtering ? t('noRowsMatch') : t('headerOnly') });
+			if (filtering && this.host.onClearFilters) {
+				const btn = empty.createEl('button', {
+					cls: 'csv-deck-gallery-empty-action',
+					text: t('clearFilters'),
+					attr: { type: 'button' },
+				});
+				btn.addEventListener('click', () => this.host.onClearFilters?.());
+			}
 			return;
 		}
 
@@ -181,8 +208,9 @@ export class BoardView {
 		if (group.empty) {
 			titleWrap.createSpan({ cls: 'csv-deck-group-label is-empty', text: t('boardEmptyColumn') });
 		} else {
+			const tone = resolveOptionTone(group.key, this.state?.optionColors[boardCol.key]);
 			titleWrap.createSpan({
-				cls: `csv-deck-pill is-tone-${pillTone(group.key)}`,
+				cls: `csv-deck-pill is-tone-${tone}`,
 				text: group.label,
 			});
 		}
@@ -202,7 +230,8 @@ export class BoardView {
 		}
 
 		const body = lane.createDiv({ cls: 'csv-deck-board-lane-body' });
-		const shown = Math.min(group.rows.length, LANE_CARD_LIMIT);
+		const limit = this.laneLimits.get(group.key) ?? LANE_CARD_LIMIT;
+		const shown = Math.min(group.rows.length, limit);
 		for (let i = 0; i < shown; i++) {
 			const rowIndex = group.rows[i];
 			if (rowIndex !== undefined) {
@@ -211,9 +240,17 @@ export class BoardView {
 		}
 
 		if (shown < group.rows.length) {
-			body.createDiv({
-				cls: 'csv-deck-board-lane-overflow',
-				text: `+${group.rows.length - shown}`,
+			const moreBtn = body.createEl('button', {
+				cls: 'csv-deck-board-lane-more',
+				text: formatShowMore(shown, group.rows.length),
+				attr: { type: 'button' },
+			});
+			moreBtn.addEventListener('click', (event) => {
+				event.stopPropagation();
+				this.laneLimits.set(group.key, limit + LANE_CARD_LIMIT);
+				if (this.model && this.state) {
+					this.render(this.model, this.state, this.lastPreferredColumn, this.lastHighlighted, true);
+				}
 			});
 		}
 	}
@@ -235,6 +272,8 @@ export class BoardView {
 		});
 		card.dataset['row'] = String(rowIndex);
 		if (inspected) card.addClass('is-inspected');
+		const rowTone = matchRowRuleTone(this.compiledRules, rowIndex, model);
+		if (rowTone !== null) card.addClass('is-rule-card', `is-rule-tone-${rowTone}`);
 		if (canDrag) card.setAttr('draggable', 'true');
 
 		const primary = cardCols[0];
@@ -265,11 +304,15 @@ export class BoardView {
 					text: column.name || `Column ${column.index + 1}`,
 				});
 				const valEl = item.createDiv({ cls: `csv-deck-gallery-field-value is-${column.type}` });
+				const format = this.state?.fieldFormats[column.key];
+				const colColors = this.state?.optionColors[column.key];
 				if (column.computed && value === CELL_ERROR) {
 					valEl.addClass('is-error');
 					valEl.setText(value);
+				} else if (format && renderRichValue(valEl, value, format, { colColors, searchQuery })) {
+					// Rendered by shared rich-field renderer.
 				} else if (pillSet.has(column.key)) {
-					const pill = valEl.createSpan({ cls: `csv-deck-pill is-tone-${pillTone(value)}` });
+					const pill = valEl.createSpan({ cls: `csv-deck-pill is-tone-${resolveOptionTone(value, colColors)}` });
 					appendHighlighted(pill, value, searchQuery);
 				} else if (isUrl(value)) {
 					const url = value.trim();

@@ -1,7 +1,7 @@
 {
 	"name": "obsidian-csv-deck",
 	"version": "1.2.0",
-	"description": "Browse and edit CSV files as a table, card gallery, Kanban board, or swipeable detail sheet. Views never touch the file; edits write back byte-for-byte.",
+	"description": "Airtable and NocoDB-style workspace for native CSV files: table, card gallery, Kanban board, charts, rich fields, and formulas with zero lock-in and byte-for-byte CSV portability.",
 	"main": "main.js",
 	"type": "module",
 	"author": "zengkaimin (https://github.com/zengkaimin)",
@@ -25,7 +25,13 @@
 		"obsidian",
 		"obsidian-plugin",
 		"csv",
+		"airtable",
+		"nocodb",
+		"database",
+		"spreadsheet",
 		"table",
+		"kanban",
+		"charts",
 		"cards"
 	],
 	"license": "0BSD",

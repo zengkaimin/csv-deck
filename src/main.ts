@@ -53,7 +53,11 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 		// CSV Editor and csvzall all want the same one.
 		this.registerExtensions(['csv'], CSV_DECK_VIEW);
 		this.registerHoverLinkSource(CSV_DECK_VIEW, { display: 'CSV Deck', defaultMod: true });
-		registerCsvEmbedPostProcessor(this.app, (processor) => this.registerMarkdownPostProcessor(processor));
+		registerCsvEmbedPostProcessor(
+			this.app,
+			(processor) => this.registerMarkdownPostProcessor(processor),
+			(path) => this.viewStateFor(path),
+		);
 
 		if (!Platform.isMobile) {
 			this.statusBarEl = this.addStatusBarItem();
@@ -132,6 +136,28 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view || view.readOnly) return false;
 				if (!checking) void view.openFindReplace();
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: 'remove-duplicates',
+			name: 'Remove duplicate rows',
+			checkCallback: (checking) => {
+				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
+				if (!view || view.readOnly) return false;
+				if (!checking) void view.openDedupe();
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: 'keyboard-shortcuts',
+			name: 'Show keyboard shortcuts',
+			checkCallback: (checking) => {
+				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
+				if (!view) return false;
+				if (!checking) view.openShortcuts();
 				return true;
 			},
 		});
@@ -220,6 +246,28 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
 				if (!checking) view.setMode('board');
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: 'switch-chart-view',
+			name: 'Switch to chart view',
+			checkCallback: (checking) => {
+				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
+				if (!view) return false;
+				if (!checking) view.setMode('chart');
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: 'conditional-rules',
+			name: 'Conditional highlighting',
+			checkCallback: (checking) => {
+				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
+				if (!view) return false;
+				if (!checking) view.openConditionalRules();
 				return true;
 			},
 		});

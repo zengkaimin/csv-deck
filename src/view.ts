@@ -13,7 +13,7 @@ import { toMarkdownTable } from './markdownTable.ts';
 import type { CsvDeckSettings } from './state.ts';
 import { TableGrid } from './table/grid.ts';
 import type { GridHost } from './table/grid.ts';
-import type { ViewState } from './table/viewModel.ts';
+import type { ViewMode, ViewState } from './table/viewModel.ts';
 import { emptyViewState } from './table/viewModel.ts';
 
 export const CSV_DECK_VIEW = 'csv-deck-view';
@@ -219,8 +219,21 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 				.setChecked(!this.source && mode === 'board')
 				.onClick(() => this.setMode('board')),
 		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t('chartView'))
+				.setIcon(ICONS.chart)
+				.setChecked(!this.source && mode === 'chart')
+				.onClick(() => this.setMode('chart')),
+		);
 
 		menu.addSeparator();
+		menu.addItem((item) =>
+			item
+				.setTitle(t('conditionalRules'))
+				.setIcon(ICONS.palette)
+				.onClick(() => this.openConditionalRules()),
+		);
 		menu.addItem((item) =>
 			item
 				.setTitle(grid?.isInspectorOpen() ? t('hideInspector') : t('showInspector'))
@@ -239,6 +252,12 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 					.setTitle(t('findAndReplace'))
 					.setIcon(ICONS.search)
 					.onClick(() => void this.openFindReplace()),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle(t('removeDuplicates'))
+					.setIcon(ICONS.filter)
+					.onClick(() => void this.openDedupe()),
 			);
 		}
 		menu.addItem((item) =>
@@ -290,6 +309,12 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 				.setTitle(t('copyAsMarkdown'))
 				.setIcon(ICONS.markdown)
 				.onClick(() => void this.copyAsMarkdown()),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t('keyboardShortcuts'))
+				.setIcon(ICONS.sliders)
+				.onClick(() => this.openShortcuts()),
 		);
 		menu.addItem((item) =>
 			item
@@ -500,9 +525,14 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 		this.grid?.toggleViewMode();
 	}
 
-	setMode(mode: 'grid' | 'gallery' | 'board'): void {
+	setMode(mode: ViewMode): void {
 		if (this.source) this.toggleSource();
 		this.grid?.setMode(mode);
+	}
+
+	openConditionalRules(): void {
+		if (this.source) this.toggleSource();
+		this.grid?.openConditionalRules();
 	}
 
 	openAddRow(): void {
@@ -523,6 +553,15 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 	async openFindReplace(): Promise<void> {
 		if (this.source) this.toggleSource();
 		await this.grid?.openFindReplace();
+	}
+
+	async openDedupe(): Promise<void> {
+		if (this.source) this.toggleSource();
+		await this.grid?.openDedupe();
+	}
+
+	openShortcuts(): void {
+		this.grid?.openShortcuts();
 	}
 
 	openJumpToRow(): void {

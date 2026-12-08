@@ -19,7 +19,9 @@ import { COLUMN_TYPES } from '../csv/types.ts';
 import type { ColumnType } from '../csv/types.ts';
 import {
 	columnTypeLabel,
+	formatBulkEditNotice,
 	formatColCount,
+	formatDedupeNotice,
 	formatDeleteColumnMessage,
 	formatDeleteRowsMessage,
 	formatDeleteRowsTitle,
@@ -30,6 +32,7 @@ import {
 	formatRowCount,
 	formatRowsWrittenNotice,
 	formatSortCount,
+	formatTrimNotice,
 	formatWriteSortMessage,
 	summaryMenuLabel,
 	summaryShortLabel,
@@ -41,12 +44,17 @@ import type { CsvDeckSettings } from '../state.ts';
 import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH } from '../state.ts';
 import { BoardView } from './board.ts';
 import { CellSuggest } from './cellSuggest.ts';
+import { ChartView } from './chartView.ts';
+import { openConditionalRulesModal } from './conditionalModal.ts';
 import { promptCreateRow } from './createRowModal.ts';
+import { promptBulkEdit, promptDedupeRows } from './dataCleanModal.ts';
+import { planBulkEditColumn, planTrimColumn } from './dataCleanModel.ts';
 import { FieldPicker } from './fieldPicker.ts';
 import type { BooleanWords } from './fields.ts';
 import { booleanWords, columnOptions, isTicked, isUrl, toggledValue } from './fields.ts';
 import { compileFilter } from './filter.ts';
 import { FilterBuilder } from './filterBuilder.ts';
+import { composeFilterExpression } from './filterBuilderModel.ts';
 import { promptFindReplace } from './findReplaceModal.ts';
 import { GalleryView } from './gallery.ts';
 import { RowInspector, appendHighlighted } from './inspector.ts';
@@ -55,17 +63,30 @@ import { openJumpToColumnModal, openJumpToRowModal } from './jumpModal.ts';
 import { NoteSuggest } from './noteSuggest.ts';
 import type { CellRef, CellWrite, RangeArea } from './range.ts';
 import { cellCount, parseTsv, planPaste, rangeArea, toTsv } from './range.ts';
+import type { CompiledRule, FieldFormat } from './richFields.ts';
+import {
+	compileConditionalRules,
+	matchCellRuleTone,
+	matchRowRuleTone,
+	multiSelectOptions,
+	parseMultiSelect,
+	resolveOptionTone,
+	toggleMultiSelectValue,
+} from './richFields.ts';
+import { renderRichValue } from './richRender.ts';
+import { openRowToNoteModal } from './rowToNoteModal.ts';
+import { openShortcutsModal } from './shortcutsModal.ts';
 import type { Summary } from './summary.ts';
 import { NUMERIC_SUMMARIES, SUMMARIES, summarize } from './summary.ts';
 import type { DisplayItem, RowGroup } from './viewHelpers.ts';
 import {
+	PILL_TONES,
 	ROW_DENSITIES,
 	autoFitColumnWidth,
 	buildGroupedDisplay,
 	buildGroups,
 	densitySpec,
 	extractLinks,
-	pillTone,
 	rowWindow,
 	splitWikilinkRuns,
 	summarizeSelection,
@@ -182,9 +203,11 @@ export class TableGrid {
 	private model: TableModel = emptyModel();
 
 	private toolbarEl!: HTMLElement;
+	private activeFiltersBarEl!: HTMLElement;
 	private gridModeBtn!: HTMLElement;
 	private galleryModeBtn!: HTMLElement;
 	private boardModeBtn!: HTMLElement;
+	private chartModeBtn!: HTMLElement;
 	private mobileMetaEl!: HTMLButtonElement;
 	private mobileSearchBtn!: HTMLElement;
 	private mobileToolsBtn!: HTMLElement;
@@ -204,16 +227,18 @@ export class TableGrid {
 	private sortEl!: HTMLElement;
 	private sortLabelEl!: HTMLElement;
 	private densityEl!: HTMLElement;
+	private rulesBtn!: HTMLElement;
 	private summaryBtn!: HTMLElement;
 	/** The right-hand row card inspector toggle. */
 	private inspectorBtn!: HTMLElement;
 	/** Only shown while a sort is on: there is nothing to write otherwise. */
 	private writeSortEl!: HTMLElement;
-	/** Holds the scrollable table/gallery/board and the docked/overlay row inspector beside it. */
+	/** Holds the scrollable table/gallery/board/chart and the docked/overlay row inspector beside it. */
 	private workspaceEl!: HTMLElement;
 	private scrollEl!: HTMLElement;
 	private gallery!: GalleryView;
 	private board!: BoardView;
+	private chart!: ChartView;
 	private fieldPicker!: FieldPicker;
 	private filterBuilder!: FilterBuilder;
 	private inspector!: RowInspector;
@@ -231,9 +256,8 @@ export class TableGrid {
 	private showFilters = false;
 	private showSummary = false;
 	private showInspector = false;
-	/** Session-only Kanban board toggle & column choice — never written to data.json. */
-	private boardMode = false;
-	private boardColumnKey: string | null = null;
+	/** Compiled conditional formatting rules for the current render pass. */
+	private compiledRules: CompiledRule[] = [];
 	/** Session-only auto-fit widths (double-click resize handle) — never written to data.json. */
 	private readonly sessionWidths = new Map<string, number>();
 	private mobileSearchOpen = false;
@@ -298,6 +322,26 @@ export class TableGrid {
 		return Platform.isMobile ? spec.mobileHeight : spec.desktopHeight;
 	}
 
+	private get isGridMode(): boolean {
+		return this.state.viewMode === 'grid';
+	}
+
+	private get isGalleryMode(): boolean {
+		return this.state.viewMode === 'gallery';
+	}
+
+	private get isBoardMode(): boolean {
+		return this.state.viewMode === 'board';
+	}
+
+	private get isChartMode(): boolean {
+		return this.state.viewMode === 'chart';
+	}
+
+	private saveViewState(): void {
+		this.host.onViewStateChange();
+	}
+
 	/**
 	 * `keepCursor` is for undo and redo: the same file one step back, where the
 	 * cells you were on are the ones you want to look at, so they stay chosen
@@ -326,13 +370,13 @@ export class TableGrid {
 			this.inspectedRow = null;
 		}
 		if (doc === null) {
-			this.boardMode = false;
-			this.boardColumnKey = null;
 			this.mobileSearchOpen = false;
 			this.mobileToolsOpen = false;
 			this.collapsedGroups.clear();
 		}
 		this.gallery.resetPagination();
+		this.board.resetPagination();
+		this.chart.resetState(state.chart);
 		this.searchComp.setValue(state.search);
 		// A file that was left with summaries on comes back with them showing; one
 		// that was not keeps the extra row out of the way until it is asked for.
@@ -342,15 +386,59 @@ export class TableGrid {
 
 	/** Switches between the spreadsheet table and the gallery card grid. */
 	toggleViewMode(): void {
-		if (this.boardMode) {
-			this.setTableViewMode('grid');
+		if (!this.isGridMode) {
+			this.setMode('grid');
 			return;
 		}
-		this.setTableViewMode(this.state.viewMode === 'gallery' ? 'grid' : 'gallery');
+		this.setMode('gallery');
+	}
+
+	/** Opens the Conditional Highlighting rules modal. */
+	openConditionalRules(): void {
+		if (this.model.columns.length === 0) {
+			new Notice(t('noColumnsYet'));
+			return;
+		}
+		openConditionalRulesModal(this.host.app, this.model.columns, this.state.conditionalRules, (nextRules) => {
+			this.state.conditionalRules = nextRules;
+			this.saveViewState();
+			this.render();
+		});
+	}
+
+	/** Opens the Remove Duplicate Rows modal (single undo step). */
+	async openDedupe(initialColumnIndex: number | 'all' = 'all'): Promise<void> {
+		const doc = this.doc;
+		if (this.host.readOnly || !doc) return;
+		this.commitPendingEdits();
+		const filteredRows = this.visibleRowOrder();
+		const toDelete = await promptDedupeRows(this.host.app, {
+			doc,
+			columns: this.model.columns,
+			filteredRows,
+			isFiltered: isFiltering(this.state),
+			initialColumnIndex,
+		});
+		if (!toDelete || toDelete.length === 0 || !this.doc) return;
+		if (!deleteRows(this.doc, toDelete)) return;
+		this.selection.clear();
+		this.active = null;
+		this.rangeEnd = null;
+		this.inspectedRow = null;
+		this.anchor = null;
+		this.documentChanged();
+		this.render();
+		new Notice(formatDedupeNotice(toDelete.length));
+	}
+
+	/** Opens the bilingual keyboard shortcuts cheat sheet modal. */
+	openShortcuts(): void {
+		openShortcutsModal(this.host.app);
 	}
 
 	/** Opens or closes the right-hand row card panel. */
 	toggleInspector(): void {
+		if (this.isChartMode) return;
 		if (this.showInspector) {
 			this.closeInspector();
 			return;
@@ -380,16 +468,16 @@ export class TableGrid {
 
 	/** Handles an arrow key when focus is on the active leaf shell (not inside a child control). */
 	focusAndStep(key: 'ArrowUp' | 'ArrowDown'): boolean {
-		if (this.fieldPicker.isOpen || this.filterBuilder.isOpen) return false;
-		if (this.showInspector && (this.boardMode || this.state.viewMode === 'gallery' || this.inspector.isExpanded)) {
+		if (this.fieldPicker.isOpen || this.filterBuilder.isOpen || this.isChartMode) return false;
+		if (this.showInspector && (this.isBoardMode || this.isGalleryMode || this.inspector.isExpanded)) {
 			this.inspector.stepBy(key === 'ArrowDown' ? 1 : -1);
 			return true;
 		}
-		if (this.boardMode) {
+		if (this.isBoardMode) {
 			this.board.focusCard(this.inspectedRow ?? this.active?.row ?? null);
 			return true;
 		}
-		if (this.state.viewMode === 'gallery') {
+		if (this.isGalleryMode) {
 			this.gallery.focusCard(this.inspectedRow ?? this.active?.row ?? null);
 			return true;
 		}
@@ -415,19 +503,14 @@ export class TableGrid {
 		void this.openCreateRowModal();
 	}
 
-	/** Switches directly between table, gallery, and board views. */
-	setMode(mode: 'grid' | 'gallery' | 'board'): void {
-		if (mode === 'board') {
-			this.setBoardMode(true);
-		} else {
-			this.setTableViewMode(mode);
-		}
+	/** Switches directly between table, gallery, board, and chart views. */
+	setMode(mode: ViewMode): void {
+		this.setViewMode(mode);
 		this.focusActiveSurface();
 	}
 
-	currentMode(): 'grid' | 'gallery' | 'board' {
-		if (this.boardMode) return 'board';
-		return this.state.viewMode === 'gallery' ? 'gallery' : 'grid';
+	currentMode(): ViewMode {
+		return this.state.viewMode;
 	}
 
 	isInspectorOpen(): boolean {
@@ -462,7 +545,7 @@ export class TableGrid {
 	fillDown(): boolean {
 		const doc = this.doc;
 		const active = this.active;
-		if (this.host.readOnly || !doc || !active || this.boardMode || this.state.viewMode !== 'grid') return false;
+		if (this.host.readOnly || !doc || !active || !this.isGridMode) return false;
 		if (this.editor) this.commitEdit();
 
 		const colsByIndex = new Map(this.model.columns.map((column) => [column.index, column]));
@@ -531,12 +614,17 @@ export class TableGrid {
 			return;
 		}
 		openJumpToRowModal(this.host.app, this.model, order, (rowIndex) => {
-			if (this.boardMode) {
+			if (this.isChartMode) {
+				this.state.viewMode = 'grid';
+				this.saveViewState();
+				this.render();
+			}
+			if (this.isBoardMode) {
 				this.board.scrollCardIntoView(rowIndex);
 				this.inspectRow(rowIndex);
 				return;
 			}
-			if (this.state.viewMode === 'gallery') {
+			if (this.isGalleryMode) {
 				this.gallery.scrollCardIntoView(rowIndex);
 				this.inspectRow(rowIndex);
 				return;
@@ -562,12 +650,11 @@ export class TableGrid {
 		openJumpToColumnModal(this.host.app, this.model.columns, new Set(this.state.hidden), (column) => {
 			if (this.state.hidden.includes(column.key)) {
 				this.state.hidden = this.state.hidden.filter((key) => key !== column.key);
-				this.host.onViewStateChange();
+				this.saveViewState();
 			}
-			if (this.boardMode || this.state.viewMode === 'gallery') {
-				this.boardMode = false;
+			if (!this.isGridMode) {
 				this.state.viewMode = 'grid';
-				this.host.onViewStateChange();
+				this.saveViewState();
 			}
 			this.render();
 			const order = this.visibleRowOrder();
@@ -601,13 +688,13 @@ export class TableGrid {
 		return rows;
 	}
 
-	/** Moves keyboard focus to the currently visible view (table, gallery, or board). */
+	/** Moves keyboard focus to the currently visible view (table, gallery, board, or chart). */
 	private focusActiveSurface(): void {
-		if (this.boardMode) {
+		if (this.isBoardMode) {
 			this.board.focusCard(this.inspectedRow ?? this.active?.row ?? null);
-		} else if (this.state.viewMode === 'gallery') {
+		} else if (this.isGalleryMode) {
 			this.gallery.focusCard(this.inspectedRow ?? this.active?.row ?? null);
-		} else {
+		} else if (this.isGridMode) {
 			this.scrollEl.focus({ preventScroll: true });
 		}
 	}
@@ -621,6 +708,7 @@ export class TableGrid {
 	/** Rebuilds everything: the model, the columns, the visible window. */
 	render(): void {
 		this.model = this.doc ? this.modelCache.build(this.doc, this.state, this.docVersion) : emptyModel();
+		this.compiledRules = compileConditionalRules(this.state.conditionalRules, this.model.columns);
 		this.rebuildDisplay();
 
 		const spec = densitySpec(this.state.rowDensity);
@@ -640,19 +728,27 @@ export class TableGrid {
 		this.renderViewBar();
 		this.renderNotice();
 
-		const isBoard = this.boardMode;
-		const isGallery = !isBoard && this.state.viewMode === 'gallery';
+		const isBoard = this.isBoardMode;
+		const isGallery = this.isGalleryMode;
+		const isChart = this.isChartMode;
 		const highlighted = this.showInspector ? this.inspectedRow : this.active?.row ?? null;
-		this.scrollEl.toggleClass('is-hidden', isBoard || isGallery);
+		this.scrollEl.toggleClass('is-hidden', !this.isGridMode);
 		if (isBoard) {
 			this.gallery.render(this.model, this.state, this.collapsedGroups, null, false);
-			this.board.render(this.model, this.state, this.boardColumnKey, highlighted, true);
+			this.chart.render(this.model, this.state, false);
+			this.board.render(this.model, this.state, this.state.boardColumn, highlighted, true);
 		} else if (isGallery) {
-			this.board.render(this.model, this.state, this.boardColumnKey, null, false);
+			this.board.render(this.model, this.state, this.state.boardColumn, null, false);
+			this.chart.render(this.model, this.state, false);
 			this.gallery.render(this.model, this.state, this.collapsedGroups, highlighted, true);
-		} else {
-			this.board.render(this.model, this.state, this.boardColumnKey, null, false);
+		} else if (isChart) {
+			this.board.render(this.model, this.state, this.state.boardColumn, null, false);
 			this.gallery.render(this.model, this.state, this.collapsedGroups, null, false);
+			this.chart.render(this.model, this.state, true);
+		} else {
+			this.board.render(this.model, this.state, this.state.boardColumn, null, false);
+			this.gallery.render(this.model, this.state, this.collapsedGroups, null, false);
+			this.chart.render(this.model, this.state, false);
 			this.renderColumns();
 			this.renderHead();
 			this.renderBody();
@@ -667,14 +763,17 @@ export class TableGrid {
 	/** Re-runs the filter and sort without touching the header, which may have focus in it. */
 	private renderRows(keepHiddenInspected = false): void {
 		this.model = this.doc ? this.modelCache.build(this.doc, this.state, this.docVersion) : this.model;
+		this.compiledRules = compileConditionalRules(this.state.conditionalRules, this.model.columns);
 		this.rebuildDisplay();
 		this.renderViewBar();
 
 		const highlighted = this.showInspector ? this.inspectedRow : this.active?.row ?? null;
-		if (this.boardMode) {
-			this.board.render(this.model, this.state, this.boardColumnKey, highlighted, true);
-		} else if (this.state.viewMode === 'gallery') {
+		if (this.isBoardMode) {
+			this.board.render(this.model, this.state, this.state.boardColumn, highlighted, true);
+		} else if (this.isGalleryMode) {
 			this.gallery.render(this.model, this.state, this.collapsedGroups, highlighted, true);
+		} else if (this.isChartMode) {
+			this.chart.render(this.model, this.state, true);
 		} else {
 			this.renderBody();
 			this.renderFoot();
@@ -685,18 +784,25 @@ export class TableGrid {
 	}
 
 	private renderViewBar(): void {
-		const isBoard = this.boardMode;
-		const isGallery = !isBoard && this.state.viewMode === 'gallery';
-		this.gridModeBtn.toggleClass('is-active', !isBoard && !isGallery);
+		const isBoard = this.isBoardMode;
+		const isGallery = this.isGalleryMode;
+		const isChart = this.isChartMode;
+		this.gridModeBtn.toggleClass('is-active', this.isGridMode);
 		this.galleryModeBtn.toggleClass('is-active', isGallery);
 		this.boardModeBtn.toggleClass('is-active', isBoard);
-		this.densityEl.toggleClass('is-hidden', isBoard || isGallery);
-		this.groupEl.toggleClass('is-hidden', isBoard);
+		this.chartModeBtn.toggleClass('is-active', isChart);
+		this.densityEl.toggleClass('is-hidden', !this.isGridMode);
+		this.groupEl.toggleClass('is-hidden', isBoard || isChart);
+		this.summaryBtn.toggleClass('is-hidden', !this.isGridMode);
+		this.inspectorBtn.toggleClass('is-hidden', isChart);
+		this.mobileInspectorBtn.toggleClass('is-hidden', isChart);
 		this.densityEl.toggleClass('is-active', this.state.rowDensity !== 'compact');
+		this.rulesBtn.toggleClass('is-active', this.state.conditionalRules.length > 0);
 		this.summaryBtn.toggleClass('is-active', this.showSummary);
 
 		this.renderFieldsButton();
 		this.renderFilterButton();
+		this.renderActiveFiltersBar();
 		this.renderGroupButton();
 		this.renderSortButton();
 		this.renderInspectorButton();
@@ -719,6 +825,7 @@ export class TableGrid {
 			(this.groupColumn !== null ? 1 : 0) +
 			(this.state.sort.length > 0 ? 1 : 0) +
 			(this.state.rowDensity !== 'compact' ? 1 : 0) +
+			(this.state.conditionalRules.length > 0 ? 1 : 0) +
 			(this.showSummary ? 1 : 0);
 
 		this.mobileToolsBtn.toggleClass('is-active', this.mobileToolsOpen || activeModifiers > 0);
@@ -791,6 +898,64 @@ export class TableGrid {
 		setTooltip(this.filterEl, count > 0 ? formatFilterCount(count) : t('filterTitle'));
 	}
 
+	/** Slim removable chip strip shown beneath the toolbar only while column filters are active. */
+	private renderActiveFiltersBar(): void {
+		this.activeFiltersBarEl.empty();
+		const entries = Object.entries(this.state.filters).filter(([, expr]) => expr.trim() !== '');
+		if (entries.length === 0 || !this.doc) {
+			this.activeFiltersBarEl.addClass('is-hidden');
+			this.syncFilteredHeaders();
+			return;
+		}
+		this.activeFiltersBarEl.removeClass('is-hidden');
+
+		const byKey = new Map(this.model.columns.map((col) => [col.key, col]));
+		for (const [colKey, expr] of entries) {
+			const col = byKey.get(colKey);
+			const colName = col ? col.name || `Column ${col.index + 1}` : colKey;
+			const chip = this.activeFiltersBarEl.createDiv({ cls: 'csv-deck-active-filter-chip' });
+			const openBtn = chip.createEl('button', {
+				cls: 'csv-deck-active-filter-text',
+				attr: { type: 'button' },
+			});
+			openBtn.createSpan({ cls: 'csv-deck-active-filter-col', text: colName });
+			openBtn.createSpan({ cls: 'csv-deck-active-filter-expr', text: expr.trim() });
+			openBtn.addEventListener('click', () => {
+				this.fieldPicker.close();
+				this.filterBuilder.toggle(this.filterEl, this.model.columns, this.state.filters, this.showFilters);
+				this.renderFilterButton();
+			});
+
+			const removeBtn = chip.createEl('button', {
+				cls: 'csv-deck-active-filter-remove',
+				attr: { type: 'button', 'aria-label': t('clear') },
+			});
+			setIcon(removeBtn, ICONS.close);
+			removeBtn.addEventListener('click', () => this.setSessionFilter(colKey, ''));
+		}
+
+		if (entries.length > 1) {
+			const clearBtn = this.activeFiltersBarEl.createEl('button', {
+				cls: 'csv-deck-active-filter-clear',
+				text: t('clearAllFilters'),
+				attr: { type: 'button' },
+			});
+			clearBtn.addEventListener('click', () => this.clearSessionFilters());
+		}
+		this.syncFilteredHeaders();
+	}
+
+	private syncFilteredHeaders(): void {
+		const activeCols = new Set(
+			this.model.columns
+				.filter((col) => (this.state.filters[col.key]?.trim() ?? '') !== '')
+				.map((col) => String(col.index)),
+		);
+		for (const th of Array.from(this.headEl.querySelectorAll<HTMLElement>('th.csv-deck-header'))) {
+			th.toggleClass('has-filter', th.dataset['col'] !== undefined && activeCols.has(th.dataset['col']));
+		}
+	}
+
 	private renderGroupButton(): void {
 		const active = this.groupColumn;
 		this.groupEl.toggleClass('is-active', active !== null);
@@ -828,6 +993,7 @@ export class TableGrid {
 		this.inspector.destroy();
 		this.gallery.destroy();
 		this.board.destroy();
+		this.chart.destroy();
 		this.root.empty();
 	}
 
@@ -844,13 +1010,16 @@ export class TableGrid {
 
 		const viewSwitch = primary.createDiv({ cls: 'csv-deck-view-switch' });
 		this.gridModeBtn = this.iconButton(viewSwitch, ICONS.table, t('tableView'), () => {
-			this.setTableViewMode('grid');
+			this.setMode('grid');
 		});
 		this.galleryModeBtn = this.iconButton(viewSwitch, ICONS.gallery, t('galleryView'), () => {
-			this.setTableViewMode('gallery');
+			this.setMode('gallery');
 		});
 		this.boardModeBtn = this.iconButton(viewSwitch, ICONS.board, t('boardView'), () => {
-			this.setBoardMode(true);
+			this.setMode('board');
+		});
+		this.chartModeBtn = this.iconButton(viewSwitch, ICONS.chart, t('chartView'), () => {
+			this.setMode('chart');
 		});
 
 		this.mobileMetaEl = primary.createEl('button', {
@@ -979,6 +1148,9 @@ export class TableGrid {
 		this.iconButton(strip, ICONS.formula, t('addDerived'), () => {
 			void this.addDerivedColumn();
 		});
+		this.rulesBtn = this.iconButton(strip, ICONS.palette, t('conditionalRules'), () => {
+			this.openConditionalRules();
+		});
 		this.summaryBtn = this.iconButton(strip, ICONS.sigma, t('summaryToggle'), () => {
 			this.showSummary = !this.showSummary;
 			this.render();
@@ -998,6 +1170,7 @@ export class TableGrid {
 		setTooltip(this.writeSortEl, t('writeOrderTip'));
 		component.registerDomEvent(this.writeSortEl, 'click', () => void this.writeSortToFile());
 
+		this.activeFiltersBarEl = this.root.createDiv({ cls: 'csv-deck-active-filters is-hidden' });
 		this.noticeEl = this.root.createDiv({ cls: 'csv-deck-notice' });
 
 		this.workspaceEl = this.root.createDiv({ cls: 'csv-deck-workspace' });
@@ -1029,6 +1202,7 @@ export class TableGrid {
 			onToggleGroup: (groupKey) => this.toggleGroup(groupKey),
 			onAddRow: () => void this.openCreateRowModal(),
 			onShowAllColumns: () => this.showAllColumns(),
+			onClearFilters: () => this.clearFilters(),
 		});
 
 		this.board = new BoardView(this.workspaceEl, {
@@ -1041,9 +1215,21 @@ export class TableGrid {
 			onMoveCard: (rowIndex, columnIndex, newValue) => this.writeCellFromBoard(rowIndex, columnIndex, newValue),
 			onAddCardInLane: (columnIndex, laneValue) => void this.openCreateRowModal({ [columnIndex]: laneValue }),
 			onChangeBoardColumn: (columnKey) => {
-				this.boardColumnKey = columnKey;
+				this.state.boardColumn = columnKey;
+				this.saveViewState();
 				this.render();
 			},
+			onClearFilters: () => this.clearFilters(),
+		});
+
+		this.chart = new ChartView(this.workspaceEl, {
+			component,
+			onFilterByBucket: (columnKey, value, isEmpty) => this.filterFromChart(columnKey, value, isEmpty),
+			onChartConfigChange: (config) => {
+				this.state.chart = config;
+				this.saveViewState();
+			},
+			onClearFilters: () => this.clearFilters(),
 		});
 
 		this.fieldPicker = new FieldPicker(this.root, {
@@ -1058,9 +1244,9 @@ export class TableGrid {
 			onApplyFilter: (columnKey, expression) => this.setSessionFilter(columnKey, expression),
 			onClearAll: () => this.clearSessionFilters(),
 			onToggleHeaderRow: () => {
-				if (this.boardMode || this.state.viewMode === 'gallery') {
-					this.boardMode = false;
+				if (!this.isGridMode) {
 					this.state.viewMode = 'grid';
+					this.saveViewState();
 				}
 				this.showFilters = !this.showFilters;
 				this.filterBuilder.syncHeaderToggle(this.showFilters);
@@ -1082,11 +1268,14 @@ export class TableGrid {
 				return host.sourcePath;
 			},
 			getColumnOptions: (columnKey) => this.optionsForColumnKey(columnKey),
+			getMultiSelectOptions: (columnKey) => this.multiSelectOptionsForColumnKey(columnKey),
+			onPinOptionColor: (columnKey, option, tone) => this.pinOptionColor(columnKey, option, tone),
+			onCreateNote: (row) => this.openCreateNoteFromRow(row),
 			onSelectRow: (row) => this.focusInspectedRow(row),
 			onEditCell: (row, column, value) => this.writeCellFromInspector(row, column, value),
 			onClose: () => {
 				this.closeInspector();
-				if (!this.boardMode && this.state.viewMode === 'grid') this.scrollEl.focus();
+				if (this.isGridMode) this.scrollEl.focus();
 			},
 			onLayoutChange: () => this.refreshWindow(),
 		});
@@ -1237,6 +1426,7 @@ export class TableGrid {
 		columns.forEach((column, visibleIndex) => {
 			const cell = row.createEl('th', { cls: 'csv-deck-header' });
 			cell.dataset['col'] = String(column.index);
+			if (this.state.filters[column.key]?.trim()) cell.addClass('has-filter');
 			if (canDragCol && !column.computed) cell.setAttr('draggable', 'true');
 			this.pin(cell, visibleIndex);
 
@@ -1355,7 +1545,7 @@ export class TableGrid {
 			if (target.value === '') delete this.state.filters[column.key];
 			else this.state.filters[column.key] = target.value;
 			this.markFilter(target);
-			this.host.onViewStateChange();
+			this.saveViewState();
 			// Rows only: re-rendering the head would take focus out of the box
 			// currently being typed into.
 			this.renderRows();
@@ -1372,7 +1562,7 @@ export class TableGrid {
 					if (column) {
 						delete this.state.filters[column.key];
 						this.markFilter(target);
-						this.host.onViewStateChange();
+						this.saveViewState();
 						this.renderRows();
 					}
 					return;
@@ -1538,7 +1728,7 @@ export class TableGrid {
 				if (Platform.isMobile) this.applySort(nextSort(this.state.sort, column.index));
 				return;
 			}
-			this.host.onViewStateChange();
+			this.saveViewState();
 			this.render();
 		};
 
@@ -1635,7 +1825,7 @@ export class TableGrid {
 	 */
 	private renderBody(force = true): void {
 		this.bodyStale = false;
-		if (this.boardMode || this.state.viewMode === 'gallery') {
+		if (!this.isGridMode) {
 			this.bodyFresh = false;
 			return;
 		}
@@ -1792,9 +1982,18 @@ export class TableGrid {
 			return;
 		}
 
+		const filtering = isFiltering(this.state);
 		this.emptyEl.createSpan({
-			text: isFiltering(this.state) ? t('noRowsMatch') : t('headerOnly'),
+			text: filtering ? t('noRowsMatch') : t('headerOnly'),
 		});
+		if (filtering) {
+			const clearBtn = this.emptyEl.createEl('button', {
+				text: t('clearFilters'),
+				cls: 'csv-deck-empty-action',
+				attr: { type: 'button' },
+			});
+			clearBtn.addEventListener('click', () => this.clearFilters());
+		}
 	}
 
 	private renderGroupRow(parent: DocumentFragment, group: RowGroup, collapsed: boolean, pass: RowPass): HTMLElement {
@@ -1813,7 +2012,8 @@ export class TableGrid {
 
 		const groupCol = this.groupColumn;
 		if (groupCol && !group.empty && pass.pills.has(groupCol.key)) {
-			inner.createSpan({ cls: `csv-deck-pill is-tone-${pillTone(group.key)}`, text: group.label });
+			const tone = resolveOptionTone(group.key, this.state.optionColors[groupCol.key]);
+			inner.createSpan({ cls: `csv-deck-pill is-tone-${tone}`, text: group.label });
 		} else {
 			const label = inner.createSpan({ cls: 'csv-deck-group-label', text: group.label });
 			if (group.empty) label.addClass('is-empty');
@@ -1877,6 +2077,8 @@ export class TableGrid {
 		row.dataset['row'] = String(rowIndex);
 		if (this.selection.has(rowIndex)) row.addClass('is-selected');
 		if (this.showInspector && this.inspectedRow === rowIndex) row.addClass('is-inspected');
+		const rowTone = matchRowRuleTone(this.compiledRules, rowIndex, this.model);
+		if (rowTone !== null) row.addClass('is-rule-row', `is-rule-tone-${rowTone}`);
 
 		const showNumbers = this.host.settings.showRowNumbers;
 		if (showNumbers) {
@@ -1903,19 +2105,36 @@ export class TableGrid {
 			if (rangeColumns?.has(column.index)) cell.addClass('is-in-range');
 
 			const text = this.model.values.text(rowIndex, column);
+			const cellTone = matchCellRuleTone(this.compiledRules, column.key, text);
+			if (cellTone !== null) cell.addClass('is-rule-cell', `is-rule-tone-${cellTone}`);
+
 			const content = cell.createDiv({ cls: 'csv-deck-cell-content' });
 			const isError = column.computed !== undefined && text === CELL_ERROR;
+			const format = this.state.fieldFormats[column.key];
+			const colColors = this.state.optionColors[column.key];
 
 			// A yes-or-no column shows a box to tick; a cell in it that is neither
 			// (`n/a`) stays text, and so does any cell of a computed column.
 			const ticked = pass.checks.has(column.index) ? isTicked(text) : null;
-			if (ticked !== null) {
+			const renderedRich =
+				!isError && format
+					? renderRichValue(content, text, format, {
+							colColors,
+							searchQuery,
+							interactive: format.kind === 'rating' && !this.host.readOnly && !column.computed,
+							onRate: (next) => this.writeCell(rowIndex, column.index, next),
+						})
+					: false;
+			if (renderedRich) {
+				// Rich renderer populated `content`.
+			} else if (ticked !== null) {
 				content.addClass('has-check');
 				const check = content.createSpan({ cls: 'csv-deck-check' });
 				if (ticked) check.addClass('is-checked');
 				if (this.host.readOnly) check.addClass('is-locked');
 			} else if (!isError && pass.pills.has(column.key) && text.trim() !== '') {
-				const pill = content.createSpan({ cls: `csv-deck-pill is-tone-${pillTone(text)}` });
+				const tone = resolveOptionTone(text, colColors);
+				const pill = content.createSpan({ cls: `csv-deck-pill is-tone-${tone}` });
 				if (searchQuery) appendHighlighted(pill, text, searchQuery);
 				else pill.setText(text);
 			} else if (!isError && isUrl(text)) {
@@ -1973,7 +2192,7 @@ export class TableGrid {
 
 		component.registerDomEvent(this.bodyEl, 'mousedown', (event: MouseEvent) => {
 			const target = asElement(event.target);
-			if (!target || target.closest('.csv-deck-editor')) return;
+			if (!target || target.closest('.csv-deck-editor') || target.closest('.csv-deck-star')) return;
 			const groupRow = target.closest<HTMLElement>('tr.csv-deck-group-row');
 			if (groupRow && groupRow.dataset['group'] !== undefined) {
 				event.preventDefault();
@@ -2133,8 +2352,8 @@ export class TableGrid {
 		component.registerDomEvent(this.bodyEl, 'dblclick', (event: MouseEvent) => {
 			const target = asElement(event.target);
 			if (target?.closest('.csv-deck-row-inspect')) return;
-			// Each press on a box already flipped it; the pair is not also an edit.
-			if (target?.closest('.csv-deck-check')) return;
+			// Each press on a box or star already updated it; the pair is not also an edit.
+			if (target?.closest('.csv-deck-check') || target?.closest('.csv-deck-star')) return;
 			const ref = this.cellFrom(target);
 			if (ref) this.beginEdit(ref.row, ref.column);
 		});
@@ -2148,7 +2367,7 @@ export class TableGrid {
 					return;
 				}
 				const target = asElement(event.target);
-				if (!target || target.closest('.csv-deck-row-inspect')) return;
+				if (!target || target.closest('.csv-deck-row-inspect') || target.closest('.csv-deck-star')) return;
 				if (target.closest('.csv-deck-number')) {
 					const rowIndex = this.rowFrom(target);
 					if (rowIndex !== null) this.inspectRow(rowIndex);
@@ -2234,7 +2453,7 @@ export class TableGrid {
 			this.anchor = rowIndex;
 			this.renderBody();
 		}
-		this.rowMenu(event, rowIndex);
+		this.rowMenu(event, rowIndex, ref);
 	}
 
 	private rowFrom(target: HTMLElement | null): number | null {
@@ -2341,7 +2560,7 @@ export class TableGrid {
 	private setSummary(column: Column, kind: Summary): void {
 		if (kind === 'none') delete this.state.summaries[column.key];
 		else this.state.summaries[column.key] = kind;
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.renderFoot();
 		if (this.groupColumn) this.renderBody();
 	}
@@ -2357,7 +2576,7 @@ export class TableGrid {
 		this.root.toggleClass('has-native-status', !Platform.isMobile && this.host.onStatusChange !== undefined);
 
 		let selectionText: string | null = null;
-		const area = !this.boardMode && this.state.viewMode === 'grid' && this.rangeEnd ? this.currentArea() : null;
+		const area = this.isGridMode && this.rangeEnd ? this.currentArea() : null;
 		if (area && cellCount(area) > 1) {
 			const colsByIndex = new Map(this.model.columns.map((column) => [column.index, column]));
 			const values: string[] = [];
@@ -2376,9 +2595,17 @@ export class TableGrid {
 				}
 			}
 			selectionText = statParts.join(' · ');
-			this.statusEl.createSpan({
+			const copyPayload = stats.numericCount > 0 ? String(stats.sum) : selectionText;
+			const statBtn = this.statusEl.createEl('button', {
 				cls: 'csv-deck-status-selection',
 				text: selectionText,
+				attr: { type: 'button' },
+			});
+			setTooltip(statBtn, t('clickToCopyStat'));
+			statBtn.addEventListener('click', () => {
+				void navigator.clipboard.writeText(copyPayload).then(() => {
+					new Notice(t('copiedStatNotice'));
+				});
 			});
 			if (Platform.isMobile) return;
 			this.statusEl.createSpan({ cls: 'csv-deck-status-sep', text: ' · ' });
@@ -2392,7 +2619,7 @@ export class TableGrid {
 				isFiltering(this.state) ? `${shown}/${this.model.total}` : formatRowCount(this.model.total),
 				formatColCount(visibleCols, this.model.columns.length),
 			];
-			if (this.groupColumn && !this.boardMode) {
+			if (this.groupColumn && !this.isBoardMode && !this.isChartMode) {
 				compact.push(`${t('group')}: ${this.groupColumn.name || `col ${this.groupColumn.index + 1}`}`);
 			}
 			this.statusEl.createSpan({ text: compact.join(' · ') });
@@ -2407,7 +2634,7 @@ export class TableGrid {
 			describeDelimiter(doc.delimiter),
 		];
 
-		if (this.groupColumn && !this.boardMode) {
+		if (this.groupColumn && !this.isBoardMode && !this.isChartMode) {
 			parts.push(`${t('group')}: ${this.groupColumn.name || `column ${this.groupColumn.index + 1}`}`);
 		}
 
@@ -2796,6 +3023,11 @@ export class TableGrid {
 				this.setMode('board');
 				return;
 			}
+			if (!typing && (event.code === 'Digit4' || event.key === '4')) {
+				event.preventDefault();
+				this.setMode('chart');
+				return;
+			}
 			if (this.showInspector) {
 				if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
 					event.preventDefault();
@@ -2812,6 +3044,12 @@ export class TableGrid {
 
 		if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
 
+		if (event.key === '?') {
+			event.preventDefault();
+			this.openShortcuts();
+			return;
+		}
+
 		if (this.showInspector) {
 			if (event.key === '[') {
 				event.preventDefault();
@@ -2823,7 +3061,7 @@ export class TableGrid {
 				this.inspector.stepBy(1);
 				return;
 			}
-			if (this.boardMode || this.state.viewMode === 'gallery' || this.inspector.isExpanded) {
+			if (this.isBoardMode || this.isGalleryMode || this.inspector.isExpanded) {
 				if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
 					event.preventDefault();
 					this.inspector.stepBy(-1);
@@ -2838,7 +3076,7 @@ export class TableGrid {
 		}
 
 		// When a popover or the inspector itself holds focus, let it own arrows.
-		if (this.fieldPicker.isOpen || this.filterBuilder.isOpen) return;
+		if (this.fieldPicker.isOpen || this.filterBuilder.isOpen || this.isChartMode) return;
 		if (this.showInspector && this.inspector.containsFocus()) return;
 
 		const isNavKey =
@@ -2853,7 +3091,7 @@ export class TableGrid {
 		if (!isNavKey) return;
 
 		const target = asElement(event.target);
-		if (!this.boardMode && this.state.viewMode === 'grid') {
+		if (this.isGridMode) {
 			// If focus was sitting on a toolbar button or view container, jump right
 			// into navigating the table so arrow keys never feel dead.
 			if (!target || !this.scrollEl.contains(target)) {
@@ -2863,7 +3101,7 @@ export class TableGrid {
 			return;
 		}
 
-		if (this.boardMode) {
+		if (this.isBoardMode) {
 			if (!target || !target.closest('.csv-deck-board-card')) {
 				event.preventDefault();
 				this.board.focusCard(this.inspectedRow ?? this.active?.row ?? null);
@@ -2871,7 +3109,7 @@ export class TableGrid {
 			return;
 		}
 
-		if (this.state.viewMode === 'gallery') {
+		if (this.isGalleryMode) {
 			if (!target || !target.closest('.csv-deck-gallery-card')) {
 				event.preventDefault();
 				this.gallery.focusCard(this.inspectedRow ?? this.active?.row ?? null);
@@ -3071,11 +3309,12 @@ export class TableGrid {
 	}
 
 	private jumpToFirstVisibleRow(preferredColumn?: number): void {
-		if (this.boardMode) {
+		if (this.isChartMode) return;
+		if (this.isBoardMode) {
 			this.board.focusCard(null);
 			return;
 		}
-		if (this.state.viewMode === 'gallery') {
+		if (this.isGalleryMode) {
 			this.gallery.focusCard(null);
 			return;
 		}
@@ -3288,7 +3527,7 @@ export class TableGrid {
 
 	// --------------------------------------------------------------- editing
 
-	private beginEdit(row: number, column: number, initial?: string): void {
+	private beginEdit(row: number, column: number, initial?: string, forceText = false): void {
 		const doc = this.doc;
 		if (this.host.readOnly || !doc) return;
 
@@ -3299,6 +3538,18 @@ export class TableGrid {
 			this.setActive(row, column);
 			new Notice(t('computedCellNotice'));
 			return;
+		}
+
+		// Multi-select columns open a 1-click tag toggle menu right under the cell
+		// unless the user started typing directly or asked for raw text editing.
+		if (!forceText && initial === undefined && target && this.state.fieldFormats[target.key]?.kind === 'multiSelect') {
+			const cell = this.cellEl(row, column);
+			if (cell) {
+				this.commitEdit();
+				this.setActive(row, column, false, false);
+				this.openMultiSelectCellMenu(cell, row, target);
+				return;
+			}
 		}
 
 		this.commitEdit();
@@ -3565,7 +3816,7 @@ export class TableGrid {
 				.onClick(() => {
 					const pos = visibleIndex >= 0 ? visibleIndex : column.index;
 					this.state.pinned = this.state.pinned > pos ? pos : pos + 1;
-					this.host.onViewStateChange();
+					this.saveViewState();
 					this.render();
 				}),
 		);
@@ -3573,7 +3824,7 @@ export class TableGrid {
 			item
 				.setTitle(t('displayAsPills'))
 				.setIcon(ICONS.pill)
-				.setChecked(this.state.pills.includes(column.key))
+				.setChecked(this.state.pills.includes(column.key) && !this.state.fieldFormats[column.key])
 				.onClick(() => this.togglePillColumn(column.key)),
 		);
 		menu.addItem((item) =>
@@ -3583,6 +3834,58 @@ export class TableGrid {
 				.setChecked(this.state.groupBy === column.key)
 				.onClick(() => this.setGroupBy(this.state.groupBy === column.key ? null : column.key)),
 		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t('conditionalRules'))
+				.setIcon(ICONS.palette)
+				.onClick(() => this.openConditionalRules()),
+		);
+
+		const currentFormat = this.state.fieldFormats[column.key];
+		menu.addSeparator();
+		menu.addItem((item) => item.setTitle(t('fieldDisplayMenu')).setIcon(ICONS.star).setDisabled(true));
+		menu.addItem((item) =>
+			item
+				.setTitle(t('formatPlain'))
+				.setChecked(!currentFormat)
+				.onClick(() => this.setFieldFormat(column.key, null)),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t('formatMultiSelect'))
+				.setChecked(currentFormat?.kind === 'multiSelect')
+				.onClick(() => this.setFieldFormat(column.key, { kind: 'multiSelect' })),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t('formatRating'))
+				.setChecked(currentFormat?.kind === 'rating')
+				.onClick(() => this.setFieldFormat(column.key, { kind: 'rating' })),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t('formatProgress'))
+				.setChecked(currentFormat?.kind === 'progress')
+				.onClick(() => this.setFieldFormat(column.key, { kind: 'progress' })),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(
+					currentFormat?.kind === 'currency'
+						? `${t('formatCurrency')} (${currentFormat.symbol ?? '$'})`
+						: t('formatCurrency'),
+				)
+				.setChecked(currentFormat?.kind === 'currency')
+				.onClick(() => void this.promptCurrencyFormat(column.key)),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t('formatPercent'))
+				.setChecked(currentFormat?.kind === 'percent')
+				.onClick(() => this.setFieldFormat(column.key, { kind: 'percent' })),
+		);
+
+		menu.addSeparator();
 		menu.addItem((item) =>
 			item
 				.setTitle(t('hideColumn'))
@@ -3604,7 +3907,7 @@ export class TableGrid {
 						this.sessionWidths.delete(column.key);
 						if (this.state.widths[column.key] !== undefined) {
 							delete this.state.widths[column.key];
-							this.host.onViewStateChange();
+							this.saveViewState();
 						}
 						this.render();
 					}),
@@ -3643,6 +3946,18 @@ export class TableGrid {
 						this.active = { row: this.active?.row ?? this.visibleRowOrder()[0] ?? 1, column: column.index };
 						void this.openFindReplace();
 					}),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle(t('trimColumn'))
+					.setIcon(ICONS.reset)
+					.onClick(() => this.trimColumn(column)),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle(t('removeDuplicates'))
+					.setIcon(ICONS.filter)
+					.onClick(() => void this.openDedupe(column.index)),
 			);
 			menu.addItem((item) =>
 				item
@@ -3691,7 +4006,63 @@ export class TableGrid {
 		menu.showAtMouseEvent(event);
 	}
 
-	private rowMenu(event: MouseEvent, rowIndex: number): void {
+	/** Inline tag-toggle popover anchored directly below a multi-select table cell. */
+	private openMultiSelectCellMenu(cell: HTMLElement, row: number, column: Column): void {
+		const doc = this.doc;
+		if (!doc || this.host.readOnly) return;
+		const current = cellValue(doc, row, column.index);
+		const selected = parseMultiSelect(current);
+		const selectedLower = new Set(selected.map((item) => item.toLowerCase()));
+		const options = this.multiSelectOptionsForColumnKey(column.key);
+		const merged = [...options];
+		for (const tag of selected) {
+			if (!merged.some((item) => item.toLowerCase() === tag.toLowerCase())) merged.push(tag);
+		}
+
+		const menu = new Menu();
+		if (merged.length > 0) {
+			for (const option of merged.slice(0, 28)) {
+				menu.addItem((item) =>
+					item
+						.setTitle(option)
+						.setChecked(selectedLower.has(option.toLowerCase()))
+						.onClick(() => {
+							const next = toggleMultiSelectValue(current, option);
+							this.writeCell(row, column.index, next);
+						}),
+				);
+			}
+			menu.addSeparator();
+		}
+
+		menu.addItem((item) =>
+			item
+				.setTitle(t('addTag'))
+				.setIcon(ICONS.plus)
+				.onClick(() => {
+					void prompt(this.host.app, {
+						title: t('addTag'),
+						label: column.name || `Column ${column.index + 1}`,
+						cta: t('addCta'),
+					}).then((tag) => {
+						if (!tag || !tag.trim()) return;
+						const next = toggleMultiSelectValue(current, tag.trim());
+						this.writeCell(row, column.index, next);
+					});
+				}),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t('editRawText'))
+				.setIcon(ICONS.edit)
+				.onClick(() => this.beginEdit(row, column.index, undefined, true)),
+		);
+
+		const rect = cell.getBoundingClientRect();
+		menu.showAtPosition({ x: rect.left, y: rect.bottom + 2 });
+	}
+
+	private rowMenu(event: MouseEvent, rowIndex: number, ref?: CellRef | null): void {
 		const menu = new Menu();
 		menu.addItem((item) =>
 			item
@@ -3699,6 +4070,60 @@ export class TableGrid {
 				.setIcon(ICONS.inspect)
 				.onClick(() => this.inspectRow(rowIndex)),
 		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t('createNoteFromRow'))
+				.setIcon(ICONS.note)
+				.onClick(() => this.openCreateNoteFromRow(rowIndex)),
+		);
+
+		// Quick cell-value filter & tag colour pinning when right-clicking a cell.
+		if (ref) {
+			const column = this.model.columns.find((candidate) => candidate.index === ref.column);
+			if (column) {
+				const format = this.state.fieldFormats[column.key];
+				const rawText = this.model.values.text(rowIndex, column).trim();
+				menu.addSeparator();
+				menu.addItem((item) =>
+					item
+						.setTitle(t('filterByValue'))
+						.setIcon(ICONS.filter)
+						.onClick(() => this.filterByCellValue(column, rawText, false)),
+				);
+				menu.addItem((item) =>
+					item
+						.setTitle(t('excludeValue'))
+						.setIcon(ICONS.eyeOff)
+						.onClick(() => this.filterByCellValue(column, rawText, true)),
+				);
+
+				const targetTag =
+					format?.kind === 'multiSelect'
+						? parseMultiSelect(rawText)[0] ?? ''
+						: this.state.pills.includes(column.key)
+							? rawText
+							: '';
+				if (targetTag) {
+					const colColors = this.state.optionColors[column.key];
+					const curTone = resolveOptionTone(targetTag, colColors);
+					const isPinned = colColors !== undefined && targetTag.toLowerCase() in colColors;
+					menu.addItem((item) =>
+						item
+							.setTitle(`${t('pinOptionColor')}: ${targetTag}`)
+							.setIcon(ICONS.palette)
+							.onClick(() => this.pinOptionColor(column.key, targetTag, (curTone + 1) % PILL_TONES)),
+					);
+					if (isPinned) {
+						menu.addItem((item) =>
+							item
+								.setTitle(`${t('resetOptionColor')}: ${targetTag}`)
+								.setIcon(ICONS.reset)
+								.onClick(() => this.pinOptionColor(column.key, targetTag, null)),
+						);
+					}
+				}
+			}
+		}
 
 		if (this.host.readOnly) {
 			menu.showAtMouseEvent(event);
@@ -3707,6 +4132,22 @@ export class TableGrid {
 
 		menu.addSeparator();
 		const rows = this.selection.size > 1 && this.selection.has(rowIndex) ? [...this.selection] : [rowIndex];
+		const area = this.rangeEnd ? this.currentArea() : null;
+		const bulkRows =
+			rows.length > 1
+				? rows
+				: area && area.rows.length > 1 && area.rows.includes(rowIndex)
+					? area.rows
+					: [];
+		if (bulkRows.length > 1) {
+			menu.addItem((item) =>
+				item
+					.setTitle(`${t('bulkEditRows')} (${bulkRows.length})`)
+					.setIcon(ICONS.edit)
+					.onClick(() => void this.openBulkEdit(bulkRows, ref?.column ?? this.active?.column ?? null)),
+			);
+			menu.addSeparator();
+		}
 
 		if (this.state.sort.length > 0 || isFiltering(this.state)) {
 			// "Above" and "below" mean above and below *in the file*, which with a
@@ -3802,14 +4243,14 @@ export class TableGrid {
 
 	private applySort(sort: SortState[]): void {
 		this.state.sort = sort;
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.render();
 	}
 
 	private setColumnType(column: Column, type: ColumnType): void {
 		if (type === 'auto') delete this.state.types[column.key];
 		else this.state.types[column.key] = type;
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.render();
 	}
 
@@ -3838,8 +4279,11 @@ export class TableGrid {
 
 		const pillKeys = new Set(this.state.pills);
 		const optionsByKey: Record<string, string[]> = {};
+		const multiSelectOptionsByKey: Record<string, string[]> = {};
 		for (const column of editable) {
-			if (pillKeys.has(column.key)) {
+			if (this.state.fieldFormats[column.key]?.kind === 'multiSelect') {
+				multiSelectOptionsByKey[column.key] = this.multiSelectOptionsForColumnKey(column.key);
+			} else if (pillKeys.has(column.key)) {
 				optionsByKey[column.key] = this.optionsForColumnKey(column.key);
 			}
 		}
@@ -3848,6 +4292,9 @@ export class TableGrid {
 			columns: this.model.columns,
 			pillKeys,
 			optionsByKey,
+			multiSelectOptionsByKey,
+			fieldFormats: this.state.fieldFormats,
+			optionColors: this.state.optionColors,
 			initial,
 		});
 		if (!values || !this.doc) return;
@@ -3862,7 +4309,7 @@ export class TableGrid {
 		this.documentChanged();
 		this.render();
 
-		if (!this.boardMode && this.state.viewMode === 'grid') {
+		if (this.isGridMode) {
 			this.scrollRowIntoView(at);
 			const firstCol = this.visibleColumns()[0];
 			if (firstCol) this.setActive(at, firstCol.index);
@@ -3876,7 +4323,7 @@ export class TableGrid {
 	private setSessionFilter(columnKey: string, expression: string): void {
 		if (expression.trim() === '') delete this.state.filters[columnKey];
 		else this.state.filters[columnKey] = expression;
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.syncHeaderFilterInputs();
 		this.gallery.resetPagination();
 		this.renderRows();
@@ -3884,7 +4331,7 @@ export class TableGrid {
 
 	private clearSessionFilters(): void {
 		this.state.filters = {};
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.syncHeaderFilterInputs();
 		this.gallery.resetPagination();
 		this.renderRows();
@@ -3917,7 +4364,7 @@ export class TableGrid {
 		// just moved one along.
 		this.state.sort = remapSort(this.state.sort, afterInsert(index));
 		this.documentChanged();
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.render();
 	}
 
@@ -3930,7 +4377,7 @@ export class TableGrid {
 		if (this.host.readOnly || !this.doc || !moveColumn(this.doc, from, to)) return;
 		this.state.sort = remapSort(this.state.sort, afterMove(from, to));
 		this.documentChanged();
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.render();
 	}
 
@@ -3963,7 +4410,7 @@ export class TableGrid {
 			name: draft.name.trim() || t('computedDefaultName'),
 			formula: draft.formula,
 		});
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.render();
 	}
 
@@ -3983,7 +4430,7 @@ export class TableGrid {
 
 		derived.name = draft.name.trim() || derived.name;
 		derived.formula = draft.formula;
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.render();
 	}
 
@@ -3999,11 +4446,15 @@ export class TableGrid {
 		this.sessionWidths.delete(column.key);
 		delete this.state.types[column.key];
 		delete this.state.summaries[column.key];
+		delete this.state.fieldFormats[column.key];
+		delete this.state.optionColors[column.key];
+		this.state.conditionalRules = this.state.conditionalRules.filter((rule) => rule.columnKey !== column.key);
 		this.state.hidden = this.state.hidden.filter((key) => key !== column.key);
 		this.state.pills = this.state.pills.filter((key) => key !== column.key);
 		if (this.state.groupBy === column.key) this.state.groupBy = null;
+		if (this.state.boardColumn === column.key) this.state.boardColumn = null;
 		if (this.state.pinned > column.index) this.state.pinned = column.index;
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.render();
 	}
 
@@ -4061,7 +4512,7 @@ export class TableGrid {
 		this.active = null;
 		this.rangeEnd = null;
 		this.documentChanged();
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.render();
 	}
 
@@ -4125,7 +4576,7 @@ export class TableGrid {
 		this.renderMobileChrome();
 		this.renderInspector();
 		this.refreshWindow();
-		if (this.boardMode || this.state.viewMode === 'gallery' || this.inspector.isOverlay) {
+		if (this.isBoardMode || this.isGalleryMode || this.inspector.isOverlay) {
 			this.inspector.focusPanel();
 		} else {
 			this.scrollEl.focus({ preventScroll: true });
@@ -4145,9 +4596,9 @@ export class TableGrid {
 
 	private focusInspectedRow(rowIndex: number): void {
 		this.inspectedRow = rowIndex;
-		if (this.boardMode) {
+		if (this.isBoardMode) {
 			this.board.scrollCardIntoView(rowIndex);
-		} else if (this.state.viewMode === 'gallery') {
+		} else if (this.isGalleryMode) {
 			this.gallery.scrollCardIntoView(rowIndex);
 		} else {
 			this.scrollRowIntoView(rowIndex);
@@ -4182,7 +4633,7 @@ export class TableGrid {
 	}
 
 	private inspectorRowOrder(): number[] {
-		if (this.boardMode) {
+		if (this.isBoardMode) {
 			const boardRows = this.board.rowOrder();
 			return boardRows.length > 0 ? boardRows : [...this.model.visible];
 		}
@@ -4191,7 +4642,7 @@ export class TableGrid {
 
 	private renderInspector(keepHidden = false): void {
 		const order = this.inspectorRowOrder();
-		if (!this.showInspector) {
+		if (!this.showInspector || this.isChartMode) {
 			this.inspector.render(this.doc, this.model, this.state, null, false, order);
 			this.syncInspectedHighlight();
 			return;
@@ -4217,32 +4668,6 @@ export class TableGrid {
 
 	// ------------------------------------------------------- reading views
 
-	private setTableViewMode(mode: ViewMode): void {
-		const leavingBoard = this.boardMode;
-		this.boardMode = false;
-		if (this.state.viewMode !== mode) {
-			this.setViewMode(mode);
-			return;
-		}
-		if (leavingBoard) {
-			this.commitPendingEdits();
-			this.fieldPicker.close();
-			this.filterBuilder.close();
-			this.showInspector = false;
-			this.render();
-		}
-	}
-
-	private setBoardMode(enabled: boolean): void {
-		if (this.boardMode === enabled) return;
-		this.commitPendingEdits();
-		this.fieldPicker.close();
-		this.filterBuilder.close();
-		this.showInspector = false;
-		this.boardMode = enabled;
-		this.render();
-	}
-
 	private setViewMode(mode: ViewMode): void {
 		if (this.state.viewMode === mode) return;
 		this.commitPendingEdits();
@@ -4251,7 +4676,7 @@ export class TableGrid {
 		this.showInspector = false;
 		this.state.viewMode = mode;
 		this.gallery.resetPagination();
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.render();
 	}
 
@@ -4259,7 +4684,7 @@ export class TableGrid {
 		if (this.state.rowDensity === density) return;
 		this.commitEdit();
 		this.state.rowDensity = density;
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.render();
 	}
 
@@ -4269,14 +4694,14 @@ export class TableGrid {
 		} else {
 			this.state.hidden = [...this.state.hidden, key];
 		}
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.render();
 	}
 
 	private showAllColumns(): void {
 		if (this.state.hidden.length === 0) return;
 		this.state.hidden = [];
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.render();
 	}
 
@@ -4284,7 +4709,7 @@ export class TableGrid {
 		// Keep the first column visible so the table remains anchored.
 		const next = this.model.columns.slice(1).map((column) => column.key);
 		this.state.hidden = next;
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.render();
 	}
 
@@ -4293,8 +4718,150 @@ export class TableGrid {
 			this.state.pills = this.state.pills.filter((item) => item !== key);
 		} else {
 			this.state.pills = [...this.state.pills, key];
+			delete this.state.fieldFormats[key];
 		}
-		this.host.onViewStateChange();
+		this.saveViewState();
+		this.render();
+	}
+
+	private setFieldFormat(columnKey: string, format: FieldFormat | null): void {
+		if (!format) {
+			delete this.state.fieldFormats[columnKey];
+		} else {
+			this.state.fieldFormats[columnKey] = format;
+			if (format.kind !== 'multiSelect') {
+				this.state.pills = this.state.pills.filter((item) => item !== columnKey);
+			}
+		}
+		this.saveViewState();
+		this.render();
+	}
+
+	private async promptCurrencyFormat(columnKey: string): Promise<void> {
+		const existing = this.state.fieldFormats[columnKey];
+		const symbol = await prompt(this.host.app, {
+			title: t('currencySymbolTitle'),
+			label: t('currencySymbolLabel'),
+			value: existing?.kind === 'currency' && existing.symbol ? existing.symbol : '$',
+			cta: t('save'),
+		});
+		if (symbol === null) return;
+		this.setFieldFormat(columnKey, { kind: 'currency', symbol: symbol.trim() || '$' });
+	}
+
+	private multiSelectOptionsForColumnKey(columnKey: string): string[] {
+		const column = this.model.columns.find((candidate) => candidate.key === columnKey);
+		if (!column || column.computed) return [];
+		return multiSelectOptions(this.fileColumnValues(column.index));
+	}
+
+	private pinOptionColor(columnKey: string, option: string, tone: number | null): void {
+		const key = option.trim().toLowerCase();
+		if (!key) return;
+		if (tone === null) {
+			const map = this.state.optionColors[columnKey];
+			if (map) {
+				delete map[key];
+				if (Object.keys(map).length === 0) delete this.state.optionColors[columnKey];
+			}
+		} else {
+			const map = (this.state.optionColors[columnKey] ??= {});
+			map[key] = tone;
+		}
+		this.saveViewState();
+		this.render();
+	}
+
+	private filterByCellValue(column: Column, rawText: string, exclude: boolean): void {
+		const format = this.state.fieldFormats[column.key];
+		let expression: string;
+		if (rawText === '') {
+			expression = exclude ? 'is not empty' : 'is empty';
+		} else if (format?.kind === 'multiSelect') {
+			const firstTag = parseMultiSelect(rawText)[0] ?? rawText;
+			expression = composeFilterExpression(exclude ? 'not_contains' : 'contains', firstTag);
+		} else {
+			expression = composeFilterExpression(exclude ? 'not_equals' : 'equals', rawText);
+		}
+		if (expression) this.setSessionFilter(column.key, expression);
+	}
+
+	private trimColumn(column: Column): void {
+		if (this.host.readOnly || !this.doc || column.computed) return;
+		this.commitPendingEdits();
+		const writes = planTrimColumn(this.doc, column.index);
+		if (writes.length === 0) {
+			new Notice(t('trimNothingNotice'));
+			return;
+		}
+		this.writeCells(writes);
+		new Notice(formatTrimNotice(writes.length));
+	}
+
+	private async openBulkEdit(rows: number[], initialColumnIndex?: number | null): Promise<void> {
+		const doc = this.doc;
+		if (this.host.readOnly || !doc || rows.length === 0) return;
+		this.commitPendingEdits();
+
+		const editable = this.model.columns.filter((col) => !col.computed);
+		const pillKeys = new Set(this.state.pills);
+		const optionsByKey: Record<string, string[]> = {};
+		const multiSelectOptionsByKey: Record<string, string[]> = {};
+		for (const column of editable) {
+			if (this.state.fieldFormats[column.key]?.kind === 'multiSelect') {
+				multiSelectOptionsByKey[column.key] = this.multiSelectOptionsForColumnKey(column.key);
+			} else if (pillKeys.has(column.key)) {
+				optionsByKey[column.key] = this.optionsForColumnKey(column.key);
+			}
+		}
+
+		const result = await promptBulkEdit(this.host.app, {
+			columns: this.model.columns,
+			rowCount: rows.length,
+			initialColumnIndex,
+			pillKeys,
+			optionsByKey,
+			multiSelectOptionsByKey,
+			fieldFormats: this.state.fieldFormats,
+			optionColors: this.state.optionColors,
+		});
+		if (!result || !this.doc) return;
+		const writes = planBulkEditColumn(this.doc, rows, result.column.index, result.value);
+		if (writes.length === 0) return;
+		this.writeCells(writes);
+		new Notice(formatBulkEditNotice(writes.length, result.column.name || `Column ${result.column.index + 1}`));
+	}
+
+	private openCreateNoteFromRow(rowIndex: number): void {
+		if (!this.doc) return;
+		this.commitPendingEdits();
+		openRowToNoteModal(this.host.app, {
+			model: this.model,
+			rowIndex,
+			sourceCsvPath: this.host.sourcePath,
+			fieldFormats: this.state.fieldFormats,
+			readOnly: this.host.readOnly,
+			onLinkBack: this.host.readOnly
+				? undefined
+				: (colIndex, wikilink) => {
+						this.writeCell(rowIndex, colIndex, wikilink);
+					},
+		});
+	}
+
+	private filterFromChart(columnKey: string, value: string, isEmpty: boolean): void {
+		const format = this.state.fieldFormats[columnKey];
+		const expression = isEmpty
+			? 'is empty'
+			: format?.kind === 'multiSelect'
+				? composeFilterExpression('contains', value)
+				: composeFilterExpression('equals', value);
+		if (!expression) return;
+		this.state.filters[columnKey] = expression;
+		this.state.viewMode = 'grid';
+		this.saveViewState();
+		this.syncHeaderFilterInputs();
+		this.gallery.resetPagination();
 		this.render();
 	}
 
@@ -4303,7 +4870,7 @@ export class TableGrid {
 		this.state.groupBy = key;
 		this.collapsedGroups.clear();
 		this.gallery.resetPagination();
-		this.host.onViewStateChange();
+		this.saveViewState();
 		this.render();
 	}
 

@@ -1,20 +1,26 @@
 # CSV Deck
 
-A Linear-inspired, local-first Obsidian workspace for `.csv` files: browse and edit tabular data as a **table**, **card gallery**, **Kanban board**, or **swipeable row detail sheet** — while writing back **only what you changed**, byte for byte.
+An **Airtable & NocoDB-style, local-first database workspace** for plain `.csv` files in Obsidian — with **zero vendor lock-in** and **100% native CSV portability**.
 
-Requires Obsidian 1.8.7 or later. Desktop and mobile. Automatically adapts to your Obsidian theme accent colour and switches cleanly between English and Chinese based on your Obsidian language.
+Browse, analyse, and edit any `.csv` as a **table**, **card gallery**, **Kanban board**, **interactive Pele/Mermaid chart**, or **swipeable row detail sheet** — while keeping your underlying `.csv` completely standard so you can open, script, share, or migrate it freely with Excel, Numbers, Google Sheets, Python/Pandas, Git, or any other tool at any time.
 
-## Core guarantee
+Requires Obsidian **1.8.7** or later. Works seamlessly on **desktop and mobile**. Adapts automatically to your Obsidian theme and accent colour, and switches automatically between **English** and **Chinese** (`getLanguage()`).
 
-**Views never touch your CSV file — and never create extra sidecar files in your vault.** Sorting, column filters, summaries, derived formula columns, grouping, hidden columns, colour pills, row heights, and view settings are stored strictly in the plugin's own `.obsidian/plugins/csv-deck/data.json` (and automatically follow file renames/deletions, with dead-path cleanup on startup). Click around all day and `git diff` on your `.csv` stays empty.
+---
 
-When you edit a cell (inline in the table, inside a row card, by dragging a Kanban card across lanes, via Find & Replace, Fill Down, or the New Row form), every untouched field keeps its exact original raw text — quoting, delimiter, line endings, BOM, and trailing newline preserved verbatim. If a file cannot round-trip cleanly on open, CSV Deck opens it read-only and tells you why instead of risking data corruption.
+## Why CSV Deck?
+
+- **Airtable / NocoDB experience, right inside Obsidian.** Get multi-view switching (Table, Gallery, Kanban Board, Charts), rich field types (multi-select tags, star ratings, progress bars, currency, percentage), conditional colour highlighting, derived formula columns, visual filters, summaries, and a grouped row card inspector — without running a database server or leaving your vault.
+- **100% native CSV — open and migrate anywhere.** Views **never touch your `.csv` file** and **never create sidecar/attachment files** in your vault. All view configuration (filters, sorting, hidden columns, rich formats, pinned tag colours, conditional rules, chart settings, derived formulas) lives strictly inside `.obsidian/plugins/csv-deck/data.json`, automatically following file renames and deletions. Click around all day and `git diff` on your `.csv` stays empty.
+- **Byte-for-byte safe editing.** When you edit a cell (inline in the grid, in a row card, by dragging a Kanban card, via Find & Replace, Fill Down, Bulk Edit, Dedupe, or the New Row form), every untouched field keeps its exact original raw text — quoting, delimiter (`,` / `;` / `\t` / `|`), line endings (`CRLF`/`LF`), UTF-8 BOM, and trailing newline preserved verbatim. If a malformed file cannot round-trip cleanly on open, CSV Deck opens it read-only and explains why instead of risking silent data corruption.
+
+---
 
 ## Install
 
-**From Community plugins.** Search for **CSV Deck** under Settings → Community plugins → Browse, install, and enable.
+**From Community plugins (recommended).** Open **Settings → Community plugins → Browse**, search for **CSV Deck**, install, and enable.
 
-**From a GitHub release.** Download `main.js`, `manifest.json`, and `styles.css` from the [latest release](https://github.com/zengkaimin/csv-deck/releases/latest) and copy all three into `<vault>/.obsidian/plugins/csv-deck/`. Or point [BRAT](https://github.com/TfTHacker/obsidian42-brat) at `zengkaimin/csv-deck`.
+**From a GitHub release.** Download `main.js`, `manifest.json`, and `styles.css` from the [latest release](https://github.com/zengkaimin/csv-deck/releases/latest) and copy all three into `<vault>/.obsidian/plugins/csv-deck/`. Or install via [BRAT](https://github.com/TfTHacker/obsidian42-brat) using `zengkaimin/csv-deck`.
 
 **From source.**
 
@@ -24,45 +30,53 @@ npm run build
 npm run install-to-vault -- "/path/to/your/vault"
 ```
 
-Enable **CSV Deck** under Settings → Community plugins and open any `.csv` file.
+Enable **CSV Deck** under **Settings → Community plugins** and open any `.csv` file.
 
-> **One plugin per extension.** Obsidian hands `.csv` to a single plugin at a time. Disable any other CSV plugin before enabling CSV Deck.
+> **One plugin per extension.** Obsidian assigns `.csv` to one plugin at a time. Disable any other CSV plugin before enabling CSV Deck.
+
+---
 
 ## Features
 
-### Views & reading experience
-- **Table, Gallery & Kanban Board views.** Switch between a virtualised horizontal-first spreadsheet grid, a responsive card gallery (with automatic image cover thumbnails), and a drag-and-drop Kanban board (`Alt+1` / `Alt+2` / `Alt+3`). Dragging or shifting a Kanban card across lanes writes directly to the CSV with full undo support.
-- **Row detail card inspector.** Inspect and edit all columns of a row in a clean, grouped property sheet — docked beside the table on desktop (expandable to a centre card) and presented as a unified iOS-style bottom sheet on mobile.
-  - **Smart header & switching:** swipe left/right on mobile, click `Prev` / `Next`, or use keyboard arrows / `[` `]` / `Alt+←/→`.
-  - **Rich field previews:** pure URLs render as 1-tap link cards; image URLs and `![[image.png]]` vault embeds show clickable thumbnails; `[[wikilinks]]` open notes directly with Page Preview; pill columns offer a 1-tap colour-coded dropdown.
-  - **Zero clutter:** empty fields automatically tuck behind a collapsible disclosure.
-- **Theme-adaptive Linear UI.** Custom duotone icons and surface styling derive live from Obsidian's CSS variables (`--interactive-accent`, `--text-accent`, `--background-primary`, etc.) across light, dark, and community themes.
+### Airtable / NocoDB-style views
+- **Table, Gallery, Kanban Board & Chart views (`Alt+1` / `Alt+2` / `Alt+3` / `Alt+4`).**
+  - **Table:** Virtualised horizontal-first spreadsheet grid built for large CSVs, with pinned columns, column drag-and-drop reordering, auto-fit widths, multi-line row densities, grouping, checkboxes, and range selection stats.
+  - **Gallery:** Responsive card grid with automatic cover image previews, collapsible groups, and conditional row accent stripes.
+  - **Kanban Board:** Group rows into horizontal swimlanes by any column, drag cards across lanes (or press `Shift+←/→`) to write directly to the CSV with undo support, add cards directly inside a lane, and expand long lanes on demand.
+  - **Interactive Charts (Obsidian Pele / Mermaid):** Group visible rows by any column (including multi-select tag splitting), aggregate by **Count**, **Sum**, **Average**, **Min**, or **Max**, switch between **Bar**, **Line**, and **Pie** charts rendered natively via Obsidian's built-in Pele/Mermaid engine (`loadMermaid()`), **Copy as Mermaid** straight into any Markdown note, and click any group in the breakdown list below to drill down and filter the table instantly.
+- **Rich field formats & pinned tag colours.** Right-click any column header to display plain CSV values as **Single-select pills**, **Multi-select tags** (1-click inline tag toggle menu), **1–5 Star rating** (clickable right inside cells & cards), **Progress bar (%)** (live slider in cards & New Row modal), **Currency (`$` / `¥` / `€`)**, or **Percentage (%)**, and pin fixed semantic colours for specific options — all without altering the CSV syntax.
+- **Conditional highlighting rules.** Automatically highlight matching cells or entire rows across Table, Gallery, Kanban Board, and embedded previews using 8 theme-adaptive semantic tones (`>`, `>=`, `<`, `<=`, `equals`, `contains`, `is empty`, etc.).
+- **Row detail card inspector (`Alt+I`).** Inspect and edit every column in a clean property sheet — docked beside the table on desktop (expandable to a centre card) and presented as a unified iOS-style bottom sheet with left/right swipe navigation on mobile. Pure URLs render as 1-tap link cards; image URLs and `![[image.png]]` show clickable thumbnails; empty fields tuck neatly behind a collapsible disclosure.
 
-### Deep Obsidian integration
-- **Markdown `![[file.csv]]` live embeds.** Embed any `.csv` file inside a Markdown note to render a clean, live-updating read-only preview table with a 1-click **Open in CSV Deck** button.
-- **`[[Wikilink]]` highlighting, Page Preview & live `[[` autocomplete.** Inline `[[notes]]` highlight inside table cells, support native Obsidian **Page Preview** on hover and `Mod+click` new-tab/split open, and pop up live Vault note autocomplete as soon as you type `[[` in any cell or card editor.
-- **Drag notes from File Explorer.** Drop any `.md` file from Obsidian's File Explorer straight onto a table cell to insert `[[Note]]`.
-- **Native menus, controls & desktop status bar.** Integrates with File Explorer right-click menus (**New CSV file** on folders, **Copy as Markdown table** on `.csv` files), pane `⋯` menus, Obsidian's native `SearchComponent` / toggle / dropdown skins, and the desktop bottom status bar.
+### Native Obsidian integration
+- **Rich `![[file.csv]]` live embeds.** Embed any `.csv` in a Markdown note to render a live-updating table card that inherits your saved filters, sort, hidden columns, derived columns, rich field formats, and conditional rules — with clickable header sorting, 1-click **Copy as Markdown**, and **Open in CSV Deck**.
+- **Row → Markdown note.** Turn any row into a native `.md` note with YAML Frontmatter properties (numbers, booleans, dates, multi-select arrays, and `source: "[[file.csv]]"`) plus optional `[[link]]` write-back straight from the row context menu or row detail card.
+- **`[[Wikilink]]` highlighting, Page Preview & live `[[` autocomplete.** Inline `[[notes]]` highlight inside cells, support native Obsidian **Page Preview** on hover and `Mod+click` open, and trigger live Vault note autocomplete as soon as you type `[[`.
+- **Drag notes from File Explorer.** Drop any `.md` file from File Explorer directly onto a table cell to insert `[[Note]]`.
+- **Native menus, controls & desktop status bar.** Integrates with File Explorer right-click menus (**New CSV file** on folders, **Copy as Markdown table** on `.csv` files), pane `⋯` menus, Obsidian's native controls, and the desktop status bar (click range stats to copy).
 
-### Fast data cleaning & analysis
-- **Visual Filter Builder & Filtered Export.** Build multi-column filters (`contains`, `is`, `is not`, `>`, `>=`, `<`, `<=`, `is empty`, `is not empty`) or power-user expressions (`10..20`, `/regex/`, `and`/`or`), then **Export filtered rows to a new CSV** or **Copy filtered rows as Markdown** in one click.
-- **Find & Replace (`Cmd/Ctrl+H`).** Search and replace across all editable columns or a single column, optionally restricted to filtered rows, with live match counts and single-step `Cmd/Ctrl+Z` undo.
-- **Native Quick Jump (`Cmd/Ctrl+G` & `Cmd/Ctrl+Shift+G`).** Fuzzy-jump to any visible row or column using Obsidian's native `FuzzySuggestModal`.
-- **Drag column headers to reorder.** Drag any column header left or right to reorder columns directly in the CSV; double-click any resize edge to auto-fit column width (CJK-aware).
-- **Spreadsheet ergonomics.** `Cmd/Ctrl+D` Fill Down, `Cmd/Ctrl+Enter` range fill, live `Selected · Sum · Avg` stats on range drag, multi-column sorting (with explicit **Write order to file**), derived formula columns ([docs/formulas.md](docs/formulas.md)), footer & group summaries, checkboxes, and range TSV copy/paste.
-- **Automatic English & Chinese UI.** Follows Obsidian's language setting (`getLanguage()`) automatically with zero configuration.
+### Fast filtering, data hygiene & spreadsheet ergonomics
+- **Active filter chips & quick cell filtering.** Active column filters appear as removable chips beneath the toolbar with column header indicators; right-click any cell to **Filter by this value** or **Exclude this value** with zero typing.
+- **Visual Filter Builder & filtered export.** Build multi-column filters (`contains`, `is`, `is not`, `>`, `>=`, `<`, `<=`, `is empty`, `is not empty`) or power-user expressions (`10..20`, `/regex/`, `and`/`or`), then **Export filtered rows to a new CSV** or **Copy filtered rows as Markdown** in one click.
+- **Data Hygiene Toolkit.** **Remove duplicate rows** (by column or entire row, first/last keep, live duplicate preview), **Bulk edit selected rows** (works with Shift-selected rows or dragged cell ranges), **Trim column whitespace**, and **Find & Replace (`Cmd/Ctrl+H`)** — all single-step `Cmd/Ctrl+Z` undoable.
+- **Formulas, summaries & power shortcuts.** Derived formula columns ([docs/formulas.md](docs/formulas.md)), footer & group summaries, native fuzzy **Quick Jump (`Cmd/Ctrl+G` / `Cmd/Ctrl+Shift+G`)**, **Fill Down (`Cmd/Ctrl+D`)**, range fill (`Cmd/Ctrl+Enter`), multi-column sort (with explicit **Write order to file**), TSV range copy/paste, and a built-in **`?` keyboard shortcuts cheat sheet**.
+
+---
 
 ## Keyboard shortcuts
+
+Press **`?`** anywhere inside CSV Deck to open the bilingual shortcuts cheat sheet.
 
 | Context | Shortcut | Action |
 | --- | --- | --- |
 | **Global** | `Cmd/Ctrl + F` | Focus search bar (or field search when inside row card) |
 | | `Cmd/Ctrl + H` | Open Find & Replace |
 | | `Cmd/Ctrl + G` / `Cmd/Ctrl + Shift + G` | Quick jump to row / Quick jump to column |
-| | `Alt + 1` / `Alt + 2` / `Alt + 3` | Switch to Table / Gallery / Board view |
+| | `Alt + 1` / `Alt + 2` / `Alt + 3` / `Alt + 4` | Switch to Table / Gallery / Board / Chart view |
 | | `Alt + I` | Toggle row details panel |
 | | `Alt + N` | Open New Row card modal |
 | | `Cmd/Ctrl + Z` / `Cmd/Ctrl + Shift + Z` | Undo / Redo CSV edits |
+| | `?` | Open keyboard shortcuts cheat sheet |
 | **Table** | `↑` `↓` `←` `→` / `Tab` / `Shift+Tab` | Move active cell (auto-scrolls vertically & horizontally) |
 | | `Cmd/Ctrl + ↑/↓/←/→` / `Home` / `End` | Jump to first/last row or column |
 | | `Shift + Arrows` / `Shift + Space` / `Cmd/Ctrl + A` | Extend selection / select row / select all |
@@ -75,6 +89,8 @@ Enable **CSV Deck** under Settings → Community plugins and open any `.csv` fil
 | **Gallery & Board** | `↑` `↓` `←` `→` / `Enter` / `Space` | Navigate cards across grid or swimlanes & open details |
 | | `Shift + ←` / `Shift + →` (Board) | Move focused Kanban card to the left/right lane |
 
+---
+
 ## Commands
 
 All major actions are registered in Obsidian's Command Palette and can be bound to custom hotkeys in **Settings → Hotkeys**:
@@ -84,22 +100,34 @@ All major actions are registered in Obsidian's Command Palette and can be bound 
 - Add a new row
 - Search in current CSV
 - Find and replace
+- Remove duplicate rows
+- Show keyboard shortcuts
 - Fill down
 - Jump to row / Jump to column
-- Switch to table / gallery / board view
+- Switch to table / gallery / board / chart view
+- Conditional highlighting
 - Toggle row details panel
 - Clear all filters
 - Export filtered rows to new CSV
 - Copy filtered rows as Markdown / Copy as Markdown table
 - Toggle between the table and the plain text
 
+---
+
 ## Privacy & offline guarantee
 
 CSV Deck runs **100% locally and offline**:
-- Zero network requests, telemetry, or external services.
-- Zero extra files created inside your vault (no `.formulas.json` or attachment files).
+- Zero network requests, telemetry, analytics, or external services.
+- Zero extra files created inside your vault (no `.formulas.json` or hidden sidecar files).
+- Your data stays in standard, human-readable `.csv` files you own forever.
 
-## Development
+---
+
+## Documentation & development
+
+- CSV format & round-trip guarantees: [docs/csv-format.md](docs/csv-format.md)
+- Derived column formula reference: [docs/formulas.md](docs/formulas.md)
+- Development workflow & architecture: [docs/dev-workflow.md](docs/dev-workflow.md) · [docs/handoff.md](docs/handoff.md)
 
 ```sh
 npm install

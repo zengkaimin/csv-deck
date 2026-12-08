@@ -4,7 +4,9 @@ import { Modal, Setting } from 'obsidian';
 import { columnTypeLabel, t } from '../i18n.ts';
 import { parseBoolean } from '../csv/types.ts';
 import { toggleBooleanText } from './inspectorModel.ts';
-import { pillTone } from './viewHelpers.ts';
+import type { FieldFormat } from './richFields.ts';
+import { parseMultiSelect, parseProgress, resolveOptionTone, toggleMultiSelectValue } from './richFields.ts';
+import { renderRichValue } from './richRender.ts';
 import type { Column } from './viewModel.ts';
 
 /**
@@ -20,6 +22,12 @@ export interface CreateRowOptions {
 	pillKeys: ReadonlySet<string>;
 	/** Existing distinct values per column key, for quick 1-tap pill selection. */
 	optionsByKey: Record<string, readonly string[]>;
+	/** Existing distinct tag values per multi-select column key. */
+	multiSelectOptionsByKey?: Record<string, readonly string[]>;
+	/** Rich field formats keyed by columnKey. */
+	fieldFormats?: Readonly<Record<string, FieldFormat>>;
+	/** Pinned semantic option colours keyed by columnKey -> lowercase option -> tone. */
+	optionColors?: Readonly<Record<string, Readonly<Record<string, number>>>>;
 	/** Optional pre-filled values keyed by column index (e.g., from a Kanban lane). */
 	initial?: Record<number, string>;
 }
@@ -74,6 +82,42 @@ class CreateRowModal extends Modal {
 			const current = this.values[column.index] ?? '';
 			const isPill = this.options.pillKeys.has(column.key);
 			const pillOptions = this.options.optionsByKey[column.key] ?? [];
+			const format = this.options.fieldFormats?.[column.key];
+			const colColors = this.options.optionColors?.[column.key];
+
+			if (format?.kind === 'rating') {
+				const starHost = fieldEl.createDiv({ cls: 'csv-deck-create-rating' });
+				const renderStars = (val: string) => {
+					starHost.empty();
+					renderRichValue(starHost, val, format, {
+						interactive: true,
+						onRate: (next) => {
+							this.values[column.index] = next;
+							renderStars(next);
+						},
+					});
+				};
+				renderStars(current);
+				continue;
+			}
+
+			if (format?.kind === 'progress') {
+				const pct = parseProgress(current) ?? 0;
+				const row = fieldEl.createDiv({ cls: 'csv-deck-card-progress-editor' });
+				const slider = row.createEl('input', {
+					cls: 'csv-deck-card-progress-slider',
+					attr: { type: 'range', min: '0', max: '100', step: '5' },
+				});
+				slider.value = String(pct);
+				const readout = row.createSpan({ cls: 'csv-deck-card-progress-pct', text: current ? `${pct}%` : '—' });
+				slider.addEventListener('input', () => {
+					const next = `${slider.value}%`;
+					this.values[column.index] = next;
+					readout.setText(next);
+				});
+				if (!firstFocusable) firstFocusable = slider;
+				continue;
+			}
 
 			if (column.type === 'boolean') {
 				const row = fieldEl.createDiv({ cls: 'csv-deck-card-bool-row' });
@@ -116,11 +160,40 @@ class CreateRowModal extends Modal {
 			this.bindSubmitShortcut(input);
 			if (!firstFocusable) firstFocusable = input;
 
-			if (isPill && pillOptions.length > 0) {
+			if (format?.kind === 'multiSelect') {
+				const tagOptions = this.options.multiSelectOptionsByKey?.[column.key] ?? [];
+				if (tagOptions.length > 0) {
+					const chips = fieldEl.createDiv({ cls: 'csv-deck-create-pills' });
+					const syncSelected = () => {
+						const activeSet = new Set(parseMultiSelect(this.values[column.index] ?? '').map((v) => v.toLowerCase()));
+						for (const btn of Array.from(chips.querySelectorAll<HTMLElement>('.csv-deck-create-pill-btn'))) {
+							const opt = btn.dataset['opt'] ?? '';
+							btn.toggleClass('is-selected', activeSet.has(opt.toLowerCase()));
+						}
+					};
+					for (const option of tagOptions.slice(0, 16)) {
+						const chip = chips.createEl('button', {
+							cls: `csv-deck-pill csv-deck-create-pill-btn is-tone-${resolveOptionTone(option, colColors)}`,
+							text: option,
+							attr: { type: 'button' },
+						});
+						chip.dataset['opt'] = option;
+						chip.addEventListener('click', () => {
+							const next = toggleMultiSelectValue(this.values[column.index] ?? '', option);
+							this.values[column.index] = next;
+							input.value = next;
+							autoSize(input);
+							syncSelected();
+						});
+					}
+					syncSelected();
+					input.addEventListener('input', syncSelected);
+				}
+			} else if (isPill && pillOptions.length > 0) {
 				const chips = fieldEl.createDiv({ cls: 'csv-deck-create-pills' });
 				for (const option of pillOptions.slice(0, 14)) {
 					const chip = chips.createEl('button', {
-						cls: `csv-deck-pill csv-deck-create-pill-btn is-tone-${pillTone(option)}`,
+						cls: `csv-deck-pill csv-deck-create-pill-btn is-tone-${resolveOptionTone(option, colColors)}`,
 						text: option,
 						attr: { type: 'button' },
 					});
