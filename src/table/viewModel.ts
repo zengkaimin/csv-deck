@@ -2,6 +2,7 @@ import type { CsvDocument } from '../csv/document.ts';
 import { cellValue, columnCount, columnKey, headerValues } from '../csv/document.ts';
 import type { ColumnType, ResolvedType } from '../csv/types.ts';
 import { inferColumnType, preparedComparator } from '../csv/types.ts';
+import { formulaText } from '../i18n.ts';
 import type { ChartConfig } from './chartModel.ts';
 import type { CellTest } from './filter.ts';
 import { compileFilter } from './filter.ts';
@@ -54,7 +55,7 @@ export interface ViewState {
 	 * They are view state like everything else here: the formula lives in the
 	 * plugin's own data, the CSV keeps exactly the columns it had, and another
 	 * tool reading the same file sees no trace of them. That is the whole reason
-	 * they are allowed to exist — see docs/decisions.md.
+	 * they are allowed to exist.
 	 */
 	derived: DerivedColumn[];
 	/** Per-column summary shown in the footer, keyed by `columnKey`. */
@@ -156,7 +157,7 @@ export interface TableModel {
 	values: TableValues;
 }
 
-/** Whether the document's first row is used as the header. Always, for now — see roadmap. */
+/** Whether the document's first row is used as the header. Always, for now. */
 const HEADER_ROWS = 1;
 
 export function buildColumns(doc: CsvDocument, state: ViewState): Column[] {
@@ -189,7 +190,7 @@ export function buildColumns(doc: CsvDocument, state: ViewState): Column[] {
 		try {
 			formula = parseFormula(derived.formula);
 		} catch (thrown) {
-			error = thrown instanceof FormulaError ? thrown.message : 'That formula cannot be read.';
+			error = thrown instanceof FormulaError ? thrown.message : formulaText.unreadable();
 		}
 
 		const column: Column = {
@@ -399,7 +400,7 @@ export class TableValues {
 		const id = `${row} ${column.key}`;
 		if (!formula || error) return CELL_ERROR;
 		if (this.active.has(column.key)) {
-			this.errors.set(id, `“${column.name}” is computed from itself.`);
+			this.errors.set(id, formulaText.selfReference(column.name));
 			return CELL_ERROR;
 		}
 
@@ -410,7 +411,7 @@ export class TableValues {
 			// First message wins. A cycle is noticed one level down and then reported
 			// again on the way out as "the column it depends on failed", and the
 			// specific explanation is the one worth showing.
-			const message = thrown instanceof FormulaError ? thrown.message : 'That formula could not be worked out.';
+			const message = thrown instanceof FormulaError ? thrown.message : formulaText.failed();
 			if (!this.errors.has(id)) this.errors.set(id, message);
 			return CELL_ERROR;
 		} finally {
@@ -426,9 +427,9 @@ export class TableValues {
 	 */
 	private lookup(row: number, name: string): FormulaValue {
 		const column = this.byName.get(name.trim().toLowerCase());
-		if (!column) throw new FormulaError(`There is no column called “${name}”.`);
+		if (!column) throw new FormulaError(formulaText.unknownColumn(name));
 		const text = this.text(row, column);
-		if (text === CELL_ERROR && column.computed) throw new FormulaError(`“${column.name}” could not be worked out.`);
+		if (text === CELL_ERROR && column.computed) throw new FormulaError(formulaText.dependencyFailed(column.name));
 		return text === '' ? null : text;
 	}
 }

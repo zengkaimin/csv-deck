@@ -23,14 +23,15 @@ makes it the case the advice is about. Use a second vault:
 ├── src/
 │   ├── main.ts             registration, commands, file-menu, status bar, stored data
 │   ├── view.ts             the TextFileView: load, save, undo, source toggle, pane menu
-│   ├── embed.ts            Markdown `![[file.csv]]` live preview embed post-processor
+│   ├── embed.ts            Markdown `![[file.csv]]` embed cards: a post-processor for Reading view, a CodeMirror extension for Live Preview
 │   ├── settings.ts         the settings tab
 │   ├── state.ts            what data.json remembers per file, and its parsing
 │   ├── i18n.ts             automatic English / Chinese localisation
 │   ├── icons.ts            custom 100×100 Linear-style duotone SVG icon registry
-│   ├── history.ts          undo, as snapshots
+│   ├── history.ts          undo, as patches to the serialised text
 │   ├── modals.ts           confirm, prompt, formula editor
 │   ├── commands.ts         new CSV, Markdown table ↔ CSV, filtered CSV export
+│   ├── clipboard.ts        clipboard writes, with a notice when one fails
 │   ├── markdownTable.ts    pipe tables in and out — no Obsidian import
 │   ├── csv/
 │   │   ├── document.ts     the in-memory shape, and why a field keeps its raw text
@@ -49,6 +50,7 @@ makes it the case the advice is about. Use a second vault:
 │       ├── formula.ts      the derived-column expression language
 │       ├── summary.ts      the footer's sums, averages and counts
 │       ├── richRender.ts   shared DOM renderers for rich field formats
+│       ├── dom.ts          popout-safe element guards
 │       ├── grid.ts         toolbar, virtualised body, delegated listeners
 │       ├── gallery.ts      responsive card gallery view
 │       ├── board.ts        drag-and-drop Kanban board view
@@ -234,12 +236,12 @@ run.
 
 The warnings it prints are known and deliberate: `setWarning`, `display()` and
 the declarative settings API it asks for all arrived in 1.13, and
-`manifest.json` says 1.8.0. They go away when the minimum version does. They are
+`manifest.json` says 1.8.7. They go away when the minimum version does. They are
 warnings and not errors, which is the line the review draws too.
 
 Two rules that are easy to trip over later:
 
-- `minAppVersion` must be a version that really is the minimum. Ours is `1.8.0`,
+- `minAppVersion` must be a version that really is the minimum. Ours is `1.8.7`,
   which is what keeps the deprecation warnings above deliberate rather than
   lazy.
 - `fundingUrl` belongs in the manifest **only** if donations are actually

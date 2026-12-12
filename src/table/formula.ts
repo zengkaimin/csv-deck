@@ -22,6 +22,7 @@
  */
 
 import { parseDate, parseNumber } from '../csv/types.ts';
+import { formulaText } from '../i18n.ts';
 
 /** What an expression evaluates to. `null` is blank — a cell nobody filled in. */
 export type FormulaValue = string | number | boolean | null;
@@ -84,7 +85,7 @@ function tokenize(source: string): Token[] {
 		// spaces in them, and `[unit price]` should not need explaining.
 		if (char === '[') {
 			const end = source.indexOf(']', at + 1);
-			if (end < 0) throw new FormulaError('A column reference is missing its closing “]”.');
+			if (end < 0) throw new FormulaError(formulaText.unclosedBracket());
 			tokens.push({ kind: 'ref', value: source.slice(at + 1, end).trim() });
 			at = end + 1;
 			continue;
@@ -114,7 +115,7 @@ function tokenize(source: string): Token[] {
 		}
 
 		const punct = PUNCTUATION.find((candidate) => source.startsWith(candidate, at));
-		if (!punct) throw new FormulaError(`I do not know what to do with “${char}”.`);
+		if (!punct) throw new FormulaError(formulaText.unknownCharacter(char));
 		tokens.push({ kind: 'punct', value: punct });
 		at += punct.length;
 	}
@@ -139,7 +140,7 @@ function readString(source: string, start: number, quote: string): { value: stri
 		value += char;
 		at++;
 	}
-	throw new FormulaError('A piece of text is missing its closing quote.');
+	throw new FormulaError(formulaText.unclosedQuote());
 }
 
 // ------------------------------------------------------------------ parser
@@ -161,7 +162,7 @@ class Parser {
 	parse(): Node {
 		const node = this.or();
 		const leftover = this.peek();
-		if (leftover) throw new FormulaError(`There is something left over after the end of the formula: “${show(leftover)}”.`);
+		if (leftover) throw new FormulaError(formulaText.leftover(show(leftover)));
 		return node;
 	}
 
@@ -233,12 +234,12 @@ class Parser {
 
 	private value(): Node {
 		const token = this.next();
-		if (!token) throw new FormulaError('The formula stops before it says anything.');
+		if (!token) throw new FormulaError(formulaText.stopsEarly());
 
 		if (token.kind === 'number') return { kind: 'literal', value: token.value };
 		if (token.kind === 'string') return { kind: 'literal', value: token.value };
 		if (token.kind === 'ref') {
-			if (!token.value) throw new FormulaError('An empty “[]” names no column.');
+			if (!token.value) throw new FormulaError(formulaText.emptyReference());
 			this.references.push(token.value);
 			return { kind: 'ref', name: token.value };
 		}
@@ -255,16 +256,16 @@ class Parser {
 				checkCall(word, args.length);
 				return { kind: 'call', name: word, args };
 			}
-			throw new FormulaError(`“${token.value}” is not a function. A column goes in brackets: [${token.value}].`);
+			throw new FormulaError(formulaText.notAFunction(token.value));
 		}
 
 		if (token.value === '(') {
 			const node = this.or();
-			if (!this.takePunct(')')) throw new FormulaError('A “(” is never closed.');
+			if (!this.takePunct(')')) throw new FormulaError(formulaText.unclosedParen());
 			return node;
 		}
 
-		throw new FormulaError(`“${token.value}” cannot start a value.`);
+		throw new FormulaError(formulaText.cannotStartValue(token.value));
 	}
 
 	private args(): Node[] {
@@ -273,7 +274,7 @@ class Parser {
 		for (;;) {
 			args.push(this.or());
 			if (this.takePunct(')')) return args;
-			if (!this.takePunct(',')) throw new FormulaError('A function’s arguments need a “,” between them, and a “)” at the end.');
+			if (!this.takePunct(',')) throw new FormulaError(formulaText.argumentSeparator());
 		}
 	}
 
@@ -306,7 +307,7 @@ function show(token: Token): string {
 
 /** Turns the text into something evaluable, or throws a `FormulaError` saying why not. */
 export function parseFormula(source: string): Formula {
-	if (source.trim() === '') throw new FormulaError('A derived column needs a formula.');
+	if (source.trim() === '') throw new FormulaError(formulaText.empty());
 	const parser = new Parser(tokenize(source));
 	const node = parser.parse();
 	return { source, node, references: parser.references };
@@ -384,10 +385,10 @@ function binary(node: { op: BinaryOp; left: Node; right: Node }, lookup: Lookup)
 		case '*':
 			return a * b;
 		case '/':
-			if (b === 0) throw new FormulaError('Dividing by zero.');
+			if (b === 0) throw new FormulaError(formulaText.divideByZero());
 			return a / b;
 		default:
-			if (b === 0) throw new FormulaError('Taking a remainder by zero.');
+			if (b === 0) throw new FormulaError(formulaText.remainderByZero());
 			return a % b;
 	}
 }
@@ -419,7 +420,7 @@ export function asNumber(value: FormulaValue): number | null {
 	if (typeof value === 'boolean') return value ? 1 : 0;
 	if (value.trim() === '') return null;
 	const parsed = parseNumber(value);
-	if (parsed === null) throw new FormulaError(`“${value}” is not a number.`);
+	if (parsed === null) throw new FormulaError(formulaText.notANumber(value));
 	return parsed;
 }
 
@@ -485,7 +486,7 @@ function isBlank(value: FormulaValue): boolean {
 function dateOf(value: FormulaValue, name: string): number | null {
 	if (isBlank(value)) return null;
 	const time = parseDate(asText(value));
-	if (time === null) throw new FormulaError(`${name} needs a date, and “${asText(value)}” is not one.`);
+	if (time === null) throw new FormulaError(formulaText.needsDate(name, asText(value)));
 	return time;
 }
 
@@ -726,9 +727,9 @@ function datePart(value: FormulaValue, name: string, part: (date: Date) => numbe
 /** That the function exists and takes that many arguments. Throws if not. */
 function checkCall(name: string, count: number): FunctionSpec {
 	const spec = FUNCTIONS[name];
-	if (!spec) throw new FormulaError(`There is no function called “${name}”.`);
+	if (!spec) throw new FormulaError(formulaText.unknownFunction(name));
 	if (count < spec.min || count > spec.max) {
-		throw new FormulaError(`${spec.signature} does not take ${count} argument${count === 1 ? '' : 's'}.`);
+		throw new FormulaError(formulaText.wrongArgumentCount(spec.signature, count));
 	}
 	return spec;
 }
@@ -741,7 +742,7 @@ function call(node: { name: string; args: Node[] }, lookup: Lookup): FormulaValu
 	// against the blank or the zero in the other branch.
 	if (node.name === 'if') {
 		const [test, then, otherwise] = node.args;
-		if (!test || !then) throw new FormulaError('if(test, then, else) needs a test and a value.');
+		if (!test || !then) throw new FormulaError(formulaText.ifNeedsTest());
 		const branch = asBoolean(run(test, lookup)) ? then : otherwise;
 		return branch ? run(branch, lookup) : null;
 	}

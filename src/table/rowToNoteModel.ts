@@ -4,6 +4,7 @@ import type { FieldFormat } from './richFields.ts';
 import { parseMultiSelect } from './richFields.ts';
 import type { TableModel } from './viewModel.ts';
 import { CELL_ERROR } from './viewModel.ts';
+import { columnLabel } from '../i18n.ts';
 
 /**
  * Pure Markdown + YAML Frontmatter generator for converting a single CSV row
@@ -120,7 +121,7 @@ export function buildNoteFromRow(
 		const propLine = formatted.startsWith('\n') ? `${key}:${formatted}` : `${key}: ${formatted}`;
 		if (trimmed.includes('\n') || trimmed.length > 180) {
 			longSections.push({
-				heading: column.name || `Column ${column.index + 1}`,
+				heading: columnLabel(column),
 				body: trimmed,
 			});
 			if (trimmed.length <= 240 && !trimmed.includes('\n')) {

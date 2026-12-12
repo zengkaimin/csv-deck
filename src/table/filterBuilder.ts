@@ -2,7 +2,7 @@ import type { Component } from 'obsidian';
 import { Platform, setIcon } from 'obsidian';
 
 import type { MessageKey } from '../i18n.ts';
-import { t } from '../i18n.ts';
+import { columnLabel, t } from '../i18n.ts';
 import { ICONS } from '../icons.ts';
 import type { FilterOperator } from './filterBuilderModel.ts';
 import {
@@ -12,6 +12,7 @@ import {
 	parseSimpleFilter,
 } from './filterBuilderModel.ts';
 import type { Column } from './viewModel.ts';
+import { asElement } from './dom.ts';
 
 /**
  * Airtable-style visual Filter Builder popover (and bottom sheet on phones).
@@ -60,6 +61,7 @@ export class FilterBuilder {
 	private headerToggleEl: HTMLInputElement | null = null;
 	private exportBtnEl: HTMLButtonElement | null = null;
 	private anchorEl: HTMLElement | null = null;
+	private listeningDoc: Document | null = null;
 
 	private columns: readonly Column[] = [];
 	private drafts: DraftRow[] = [];
@@ -67,7 +69,7 @@ export class FilterBuilder {
 	private headerRowVisible = false;
 
 	private readonly onDocPointerDown = (event: PointerEvent): void => {
-		const target = event.target instanceof HTMLElement ? event.target : null;
+		const target = asElement(event.target);
 		if (!target || !this.el) return;
 		if (this.el.contains(target) || this.anchorEl?.contains(target)) return;
 		this.close();
@@ -195,8 +197,10 @@ export class FilterBuilder {
 			this.position(anchor);
 		}
 
-		document.addEventListener('pointerdown', this.onDocPointerDown, true);
-		document.addEventListener('keydown', this.onDocKeyDown, true);
+		// The document the popover is in, which in a popout window is not the main one.
+		this.listeningDoc = pop.doc;
+		this.listeningDoc.addEventListener('pointerdown', this.onDocPointerDown, true);
+		this.listeningDoc.addEventListener('keydown', this.onDocKeyDown, true);
 	}
 
 	syncHeaderToggle(visible: boolean): void {
@@ -206,8 +210,9 @@ export class FilterBuilder {
 
 	close(): void {
 		if (!this.el) return;
-		document.removeEventListener('pointerdown', this.onDocPointerDown, true);
-		document.removeEventListener('keydown', this.onDocKeyDown, true);
+		this.listeningDoc?.removeEventListener('pointerdown', this.onDocPointerDown, true);
+		this.listeningDoc?.removeEventListener('keydown', this.onDocKeyDown, true);
+		this.listeningDoc = null;
 		this.backdropEl?.remove();
 		this.backdropEl = null;
 		this.el.remove();
@@ -301,7 +306,7 @@ export class FilterBuilder {
 			const colSelect = row.createEl('select', { cls: 'dropdown csv-deck-filter-select is-col' });
 			for (const column of this.columns) {
 				const opt = colSelect.createEl('option', {
-					text: column.name || `Column ${column.index + 1}`,
+					text: columnLabel(column),
 					value: column.key,
 				});
 				if (column.key === draft.columnKey) opt.selected = true;

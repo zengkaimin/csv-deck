@@ -6,8 +6,8 @@ import { encodeField } from './serialize.ts';
  * Every change the table can make to a document, in one place and with no DOM
  * anywhere near it.
  *
- * All of these mutate the document in place. Undo is handled a level up by
- * keeping serialised snapshots (`history.ts`), which is both simpler than
+ * All of these mutate the document in place. Undo is handled a level up, as
+ * changes to the serialised text (`history.ts`), which is both simpler than
  * inverse operations and exact by construction.
  *
  * The recurring subtlety is ragged rows. A file where row 12 has four fields

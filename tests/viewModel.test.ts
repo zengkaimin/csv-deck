@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
+import { setAppLanguage } from '../src/i18n.ts';
 import { columnCount } from '../src/csv/document.ts';
 import { parseCsv } from '../src/csv/parse.ts';
 import { serializeCsv } from '../src/csv/serialize.ts';
@@ -21,6 +22,9 @@ import {
 	sortRank,
 	sortedOrder,
 } from '../src/table/viewModel.ts';
+
+// The wording under test is the English; without this the suite follows the machine's locale.
+setAppLanguage('en');
 
 const FILE = ['title,year,status', 'Zulu,1964,3 - Done', 'Alpha,2011,1 - Pending', 'Mike,,2 - Not found', ''].join(
 	'\n',

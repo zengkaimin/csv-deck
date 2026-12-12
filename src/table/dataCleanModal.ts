@@ -2,7 +2,7 @@ import type { App } from 'obsidian';
 import { Modal, Setting } from 'obsidian';
 
 import type { CsvDocument } from '../csv/document.ts';
-import { formatDedupeSummary, t } from '../i18n.ts';
+import { columnLabel, formatDedupeSummary, t } from '../i18n.ts';
 import { findDuplicateRows } from './dataCleanModel.ts';
 import type { FieldFormat } from './richFields.ts';
 import { parseMultiSelect, resolveOptionTone, toggleMultiSelectValue } from './richFields.ts';
@@ -57,7 +57,7 @@ class DedupeModal extends Modal {
 		new Setting(this.contentEl).setName(t('dedupeByColumn')).addDropdown((dd) => {
 			dd.addOption('all', t('dedupeEntireRow'));
 			for (const col of editableCols) {
-				dd.addOption(String(col.index), col.name || `Column ${col.index + 1}`);
+				dd.addOption(String(col.index), columnLabel(col));
 			}
 			dd.setValue(this.columnChoice === 'all' ? 'all' : String(this.columnChoice));
 			dd.onChange((val) => {
@@ -195,7 +195,7 @@ class BulkEditModal extends Modal {
 
 		new Setting(this.contentEl).setName(t('bulkEditColumn')).addDropdown((dd) => {
 			for (const col of this.editableCols) {
-				dd.addOption(String(col.index), col.name || `Column ${col.index + 1}`);
+				dd.addOption(String(col.index), columnLabel(col));
 			}
 			if (this.selectedCol) dd.setValue(String(this.selectedCol.index));
 			dd.onChange((val) => {

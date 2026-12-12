@@ -35,6 +35,7 @@ import {
 import { renderRichValue } from './richRender.ts';
 import { PILL_TONES, detectImageRef, extractLinks, shortenUrl, splitHighlight } from './viewHelpers.ts';
 import type { TableModel, ViewState } from './viewModel.ts';
+import { asElement, isTextEntry } from './dom.ts';
 
 /**
  * The row card inspector: docked on wide desktop panes, overlay drawer on
@@ -369,7 +370,7 @@ export class RowInspector {
 		this.nextBtn = this.navButton(this.footerEl, 'next', `${t('nextRow')} (→ / Alt+→)`, () => this.step(1));
 
 		component.registerDomEvent(this.panelEl, 'keydown', (event: KeyboardEvent) => {
-			const typing = event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement;
+			const typing = isTextEntry(event.target);
 			if (event.key === 'Escape') {
 				if (typing) return;
 				event.preventDefault();
@@ -573,9 +574,10 @@ export class RowInspector {
 		if (!Platform.isMobile) return;
 		this.host.component.registerDomEvent(target, 'pointerdown', (event: PointerEvent) => {
 			if (event.pointerType === 'mouse') return;
-			const el = event.target instanceof HTMLElement ? event.target : null;
+			const el = asElement(event.target);
 			if (el?.closest('button, input, textarea')) return;
 
+			const win = target.win;
 			const startY = event.clientY;
 			const startTime = Date.now();
 			let dragging = false;
@@ -591,9 +593,9 @@ export class RowInspector {
 			};
 
 			const end = () => {
-				window.removeEventListener('pointermove', move);
-				window.removeEventListener('pointerup', end);
-				window.removeEventListener('pointercancel', end);
+				win.removeEventListener('pointermove', move);
+				win.removeEventListener('pointerup', end);
+				win.removeEventListener('pointercancel', end);
 				this.panelEl.removeClass('is-sheet-dragging');
 				if (!dragging) return;
 
@@ -606,9 +608,9 @@ export class RowInspector {
 				}
 			};
 
-			window.addEventListener('pointermove', move, { passive: true });
-			window.addEventListener('pointerup', end);
-			window.addEventListener('pointercancel', end);
+			win.addEventListener('pointermove', move, { passive: true });
+			win.addEventListener('pointerup', end);
+			win.addEventListener('pointercancel', end);
 		});
 	}
 
@@ -622,9 +624,9 @@ export class RowInspector {
 	private delegateHorizontalSwipe(target: HTMLElement): void {
 		this.host.component.registerDomEvent(target, 'pointerdown', (event: PointerEvent) => {
 			if (event.pointerType === 'mouse') return;
-			const active = document.activeElement;
-			if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) return;
+			if (isTextEntry(target.doc.activeElement)) return;
 
+			const win = target.win;
 			const startX = event.clientX;
 			const startY = event.clientY;
 			const startTime = Date.now();
@@ -650,9 +652,9 @@ export class RowInspector {
 			};
 
 			const end = () => {
-				window.removeEventListener('pointermove', move);
-				window.removeEventListener('pointerup', end);
-				window.removeEventListener('pointercancel', end);
+				win.removeEventListener('pointermove', move);
+				win.removeEventListener('pointerup', end);
+				win.removeEventListener('pointercancel', end);
 				this.contentEl.removeClass('is-swiping');
 				this.contentEl.setCssProps({ '--csv-deck-card-swipe': '0px' });
 				if (decided !== 'horizontal') return;
@@ -666,9 +668,9 @@ export class RowInspector {
 				}
 			};
 
-			window.addEventListener('pointermove', move, { passive: true });
-			window.addEventListener('pointerup', end);
-			window.addEventListener('pointercancel', end);
+			win.addEventListener('pointermove', move, { passive: true });
+			win.addEventListener('pointerup', end);
+			win.addEventListener('pointercancel', end);
 		});
 	}
 
@@ -861,7 +863,7 @@ export class RowInspector {
 			}
 
 			if (node.inputEl) {
-				const focused = document.activeElement === node.inputEl;
+				const focused = node.inputEl.doc.activeElement === node.inputEl;
 				const dirty = node.inputEl.dataset['dirty'] === 'true';
 				if (!focused || !dirty) {
 					node.inputEl.value = field.value;
@@ -1219,7 +1221,7 @@ export class RowInspector {
 				if (Platform.isMobile) {
 					// Wait briefly for the software keyboard to slide in, then keep the field centered.
 					window.setTimeout(() => {
-						if (input.isConnected && document.activeElement === input) {
+						if (input.isConnected && input.doc.activeElement === input) {
 							input.scrollIntoView({ block: 'center', behavior: 'smooth' });
 						}
 					}, 260);
@@ -1265,7 +1267,7 @@ export class RowInspector {
 
 			input.addEventListener('blur', (event) => {
 				this.closeNoteSuggest();
-				const nextTarget = event.relatedTarget instanceof HTMLElement ? event.relatedTarget : null;
+				const nextTarget = asElement(event.relatedTarget);
 				const nextCard = nextTarget?.closest<HTMLElement>('.csv-deck-gallery-card, .csv-deck-board-card') ?? null;
 				const nextCardRow = nextCard ? Number(nextCard.dataset['row']) : NaN;
 				this.commitField(node);

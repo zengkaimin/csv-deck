@@ -2,7 +2,7 @@ import type { App } from 'obsidian';
 import { Modal, Setting } from 'obsidian';
 
 import type { CsvDocument } from '../csv/document.ts';
-import { formatFindMatches, t } from '../i18n.ts';
+import { columnLabel, formatFindMatches, t } from '../i18n.ts';
 import type { FindReplacePlan } from './findReplaceModel.ts';
 import { planFindReplace } from './findReplaceModel.ts';
 import type { CellWrite } from './range.ts';
@@ -98,7 +98,7 @@ class FindReplaceModal extends Modal {
 		new Setting(this.contentEl).setName(t('scopeColumnLabel')).addDropdown((dropdown) => {
 			dropdown.addOption('', t('allColumnsOption'));
 			for (const column of this.editableColumns) {
-				dropdown.addOption(String(column.index), column.name || `Column ${column.index + 1}`);
+				dropdown.addOption(String(column.index), columnLabel(column));
 			}
 			dropdown.setValue(this.columnIndex === null ? '' : String(this.columnIndex));
 			dropdown.onChange((value) => {

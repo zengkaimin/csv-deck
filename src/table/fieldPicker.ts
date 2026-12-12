@@ -1,9 +1,10 @@
 import type { Component } from 'obsidian';
 import { Platform, SearchComponent, setIcon } from 'obsidian';
 
-import { formatFieldsShown, t } from '../i18n.ts';
+import { columnLabel, formatFieldsShown, t } from '../i18n.ts';
 import { ICONS } from '../icons.ts';
 import type { Column } from './viewModel.ts';
+import { asElement } from './dom.ts';
 
 /**
  * Airtable-style "Hide fields" popover (and bottom sheet on phones).
@@ -31,9 +32,10 @@ export class FieldPicker {
 	private columns: readonly Column[] = [];
 	private hidden = new Set<string>();
 	private anchorEl: HTMLElement | null = null;
+	private listeningDoc: Document | null = null;
 
 	private readonly onDocPointerDown = (event: PointerEvent): void => {
-		const target = event.target instanceof HTMLElement ? event.target : null;
+		const target = asElement(event.target);
 		if (!target || !this.el) return;
 		if (this.el.contains(target) || this.anchorEl?.contains(target)) return;
 		this.close();
@@ -126,7 +128,7 @@ export class FieldPicker {
 		this.listEl.addEventListener('keydown', (event) => {
 			if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
 			const checks = Array.from(this.listEl?.querySelectorAll<HTMLInputElement>('.csv-deck-popover-check') ?? []);
-			const current = event.target instanceof HTMLInputElement ? checks.indexOf(event.target) : -1;
+			const current = checks.findIndex((check) => check === event.target);
 			if (current < 0) return;
 			event.preventDefault();
 			if (event.key === 'ArrowUp' && current === 0) {
@@ -158,8 +160,10 @@ export class FieldPicker {
 			search.focus();
 		}
 
-		document.addEventListener('pointerdown', this.onDocPointerDown, true);
-		document.addEventListener('keydown', this.onDocKeyDown, true);
+		// The document the popover is in, which in a popout window is not the main one.
+		this.listeningDoc = pop.doc;
+		this.listeningDoc.addEventListener('pointerdown', this.onDocPointerDown, true);
+		this.listeningDoc.addEventListener('keydown', this.onDocKeyDown, true);
 	}
 
 	sync(columns: readonly Column[], hidden: readonly string[]): void {
@@ -171,8 +175,9 @@ export class FieldPicker {
 
 	close(): void {
 		if (!this.el) return;
-		document.removeEventListener('pointerdown', this.onDocPointerDown, true);
-		document.removeEventListener('keydown', this.onDocKeyDown, true);
+		this.listeningDoc?.removeEventListener('pointerdown', this.onDocPointerDown, true);
+		this.listeningDoc?.removeEventListener('keydown', this.onDocKeyDown, true);
+		this.listeningDoc = null;
 		this.backdropEl?.remove();
 		this.backdropEl = null;
 		this.el.remove();
@@ -210,7 +215,7 @@ export class FieldPicker {
 		const needle = this.query.trim().toLowerCase();
 		const matching = this.columns.filter((column) => {
 			if (!needle) return true;
-			const label = column.name || `Column ${column.index + 1}`;
+			const label = columnLabel(column);
 			return label.toLowerCase().includes(needle);
 		});
 
@@ -230,7 +235,7 @@ export class FieldPicker {
 
 			const name = row.createSpan({
 				cls: 'csv-deck-popover-name',
-				text: column.name || `Column ${column.index + 1}`,
+				text: columnLabel(column),
 			});
 			if (!column.name) name.addClass('is-unnamed');
 

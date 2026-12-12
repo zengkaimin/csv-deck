@@ -1,7 +1,7 @@
-import { Platform, Plugin, TFile, TFolder, debounce, getLanguage } from 'obsidian';
+import { Notice, Platform, Plugin, TFile, TFolder, debounce, getLanguage } from 'obsidian';
 
 import { copyCsvFileAsMarkdown, createNewCsvFile, hasTableAtCursor, tableToCsvFile } from './commands.ts';
-import { registerCsvEmbedPostProcessor } from './embed.ts';
+import { csvEmbedEditorExtension, registerCsvEmbedPostProcessor } from './embed.ts';
 import { setAppLanguage, t } from './i18n.ts';
 import { ICONS, registerIcons } from './icons.ts';
 import { CsvDeckSettingTab } from './settings.ts';
@@ -35,6 +35,10 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 	/** Settings or specific CSV paths modified locally and not yet flushed to `data.json`. */
 	private dirtySettings = false;
 	private readonly dirtyPaths = new Set<string>();
+	/** Writes of `data.json` that have started and not finished, and what each carries. */
+	private readonly flushing = new Set<{ settings: boolean; paths: Set<string> }>();
+	/** The last write of `data.json` failed, and the user has been told. */
+	private saveFailed = false;
 	private readonly stateListeners = new Set<(changedPaths: ReadonlySet<string> | null) => void>();
 	private readonly persistSoon = debounce(
 		() => {
@@ -63,6 +67,13 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 			(path) => this.viewStateFor(path),
 			(listener) => this.subscribeStateChanges(listener),
 		);
+		this.registerEditorExtension(
+			csvEmbedEditorExtension(
+				this.app,
+				(path) => this.viewStateFor(path),
+				(listener) => this.subscribeStateChanges(listener),
+			),
+		);
 
 		if (!Platform.isMobile) {
 			this.statusBarEl = this.addStatusBarItem();
@@ -88,11 +99,12 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 	 */
 	override async onExternalSettingsChange(): Promise<void> {
 		const incoming = parseData(await this.loadData());
+		const local = this.unflushed();
 		const merged = mergeExternalData(
 			{ settings: this.settings, files: this.files },
 			incoming,
-			this.dirtySettings,
-			this.dirtyPaths,
+			local.settings,
+			local.paths,
 		);
 		this.settings = merged.data.settings;
 		this.files = merged.data.files;
@@ -119,7 +131,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 	private addCommands(): void {
 		this.addCommand({
 			id: 'new-csv-file',
-			name: 'Create new CSV file',
+			name: t('cmdNewCsv'),
 			callback: () => {
 				const activeFolder = this.app.workspace.getActiveFile()?.parent?.path ?? '';
 				void createNewCsvFile(this.app, activeFolder);
@@ -128,7 +140,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'table-to-csv-file',
-			name: 'Convert Markdown table to a CSV file',
+			name: t('cmdTableToCsv'),
 			editorCheckCallback: (checking, editor, context) => {
 				if (checking) return hasTableAtCursor(editor);
 				void tableToCsvFile(this.app, editor, context);
@@ -138,7 +150,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'add-row',
-			name: 'Add a new row',
+			name: t('cmdAddRow'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view || view.readOnly) return false;
@@ -149,7 +161,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'focus-search',
-			name: 'Search in current CSV',
+			name: t('cmdSearch'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -160,7 +172,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'find-and-replace',
-			name: 'Find and replace',
+			name: t('cmdFindReplace'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view || view.readOnly) return false;
@@ -171,7 +183,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'remove-duplicates',
-			name: 'Remove duplicate rows',
+			name: t('cmdRemoveDuplicates'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view || view.readOnly) return false;
@@ -182,7 +194,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'keyboard-shortcuts',
-			name: 'Show keyboard shortcuts',
+			name: t('cmdShortcuts'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -193,7 +205,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'fill-down',
-			name: 'Fill down',
+			name: t('cmdFillDown'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view || view.readOnly) return false;
@@ -204,7 +216,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'jump-to-row',
-			name: 'Jump to row',
+			name: t('cmdJumpRow'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -215,7 +227,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'jump-to-column',
-			name: 'Jump to column',
+			name: t('cmdJumpColumn'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -226,7 +238,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'export-filtered-csv',
-			name: 'Export filtered rows to new CSV',
+			name: t('cmdExportFiltered'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -237,7 +249,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'copy-filtered-markdown',
-			name: 'Copy filtered rows as Markdown',
+			name: t('cmdCopyFilteredMarkdown'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -248,7 +260,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'switch-table-view',
-			name: 'Switch to table view',
+			name: t('cmdTableView'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -259,7 +271,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'switch-gallery-view',
-			name: 'Switch to gallery view',
+			name: t('cmdGalleryView'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -270,7 +282,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'switch-board-view',
-			name: 'Switch to board view',
+			name: t('cmdBoardView'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -281,7 +293,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'switch-chart-view',
-			name: 'Switch to chart view',
+			name: t('cmdChartView'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -292,7 +304,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'conditional-rules',
-			name: 'Conditional highlighting',
+			name: t('cmdConditional'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -303,7 +315,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'toggle-gallery-view',
-			name: 'Toggle between table and gallery view',
+			name: t('cmdToggleGallery'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -314,7 +326,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'toggle-row-inspector',
-			name: 'Toggle row details panel',
+			name: t('cmdToggleInspector'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -325,7 +337,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'clear-filters',
-			name: 'Clear all filters',
+			name: t('cmdClearFilters'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -336,7 +348,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'copy-as-markdown',
-			name: 'Copy as Markdown table',
+			name: t('cmdCopyMarkdown'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -347,7 +359,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 
 		this.addCommand({
 			id: 'toggle-source',
-			name: 'Toggle between the table and the plain text',
+			name: t('cmdToggleSource'),
 			checkCallback: (checking) => {
 				const view = this.app.workspace.getActiveViewOfType(CsvDeckView);
 				if (!view) return false;
@@ -403,10 +415,42 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 		);
 	}
 
-	private persist(): Promise<void> {
+	/**
+	 * Writes `data.json`. What is being written stays marked as unflushed until
+	 * the write has landed: a sync from another device can arrive in between,
+	 * read the file as it was before, and must not be taken as newer than this.
+	 * A write that fails keeps its marks, so the next save tries it again.
+	 */
+	private async persist(): Promise<void> {
+		const batch = { settings: this.dirtySettings, paths: new Set(this.dirtyPaths) };
 		this.dirtySettings = false;
 		this.dirtyPaths.clear();
-		return this.saveData({ settings: this.settings, files: this.files });
+		this.flushing.add(batch);
+		try {
+			await this.saveData({ settings: this.settings, files: this.files });
+			this.saveFailed = false;
+		} catch (error) {
+			if (batch.settings) this.dirtySettings = true;
+			for (const path of batch.paths) this.dirtyPaths.add(path);
+			this.dataDirty = true;
+			console.error('[csv-deck] could not write data.json', error);
+			// Once, not on every sort and resize until the disk comes back.
+			if (!this.saveFailed) new Notice(t('saveDataFailedNotice'));
+			this.saveFailed = true;
+		} finally {
+			this.flushing.delete(batch);
+		}
+	}
+
+	/** Settings or paths changed here that `data.json` on disk may not hold yet. */
+	private unflushed(): { settings: boolean; paths: Set<string> } {
+		let settings = this.dirtySettings;
+		const paths = new Set(this.dirtyPaths);
+		for (const batch of this.flushing) {
+			settings ||= batch.settings;
+			for (const path of batch.paths) paths.add(path);
+		}
+		return { settings, paths };
 	}
 
 	private subscribeStateChanges(listener: (changedPaths: ReadonlySet<string> | null) => void): () => void {

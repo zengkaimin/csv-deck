@@ -1,7 +1,7 @@
 import type { App, Component } from 'obsidian';
 import { Platform, TFile, setIcon } from 'obsidian';
 
-import { formatMoreFields, formatRowNumber, formatShowMore, t } from '../i18n.ts';
+import { columnLabel, formatMoreFields, formatRowNumber, formatShowMore, t } from '../i18n.ts';
 import { ICONS } from '../icons.ts';
 import { isUrl } from './fields.ts';
 import { appendHighlighted } from './inspector.ts';
@@ -12,6 +12,7 @@ import type { RowGroup } from './viewHelpers.ts';
 import { buildGroups, detectImageRef, shortenUrl, visibleColumnsOf } from './viewHelpers.ts';
 import type { Column, TableModel, ViewState } from './viewModel.ts';
 import { CELL_ERROR, isFiltering } from './viewModel.ts';
+import { asElement } from './dom.ts';
 
 /**
  * Airtable-style Gallery view: renders rows as a responsive grid of scannable
@@ -276,7 +277,7 @@ export class GalleryView {
 				const item = body.createDiv({ cls: 'csv-deck-gallery-field' });
 				item.createDiv({
 					cls: 'csv-deck-gallery-field-label',
-					text: column.name || `Column ${column.index + 1}`,
+					text: columnLabel(column),
 				});
 				const valEl = item.createDiv({ cls: `csv-deck-gallery-field-value is-${column.type}` });
 				const format = this.lastState?.fieldFormats[column.key];
@@ -353,14 +354,14 @@ export class GalleryView {
 		if (!Platform.isMobile) {
 			component.registerDomEvent(this.containerEl, 'mousedown', (event: MouseEvent) => {
 				if (event.button !== 0) return;
-				const target = event.target instanceof HTMLElement ? event.target : null;
+				const target = asElement(event.target);
 				if (!target || target.closest('.csv-deck-gallery-url')) return;
 				if (target.closest('.csv-deck-gallery-card')) event.preventDefault();
 			});
 		}
 
 		component.registerDomEvent(this.containerEl, 'click', (event: MouseEvent) => {
-			const target = event.target instanceof HTMLElement ? event.target : null;
+			const target = asElement(event.target);
 			if (!target) return;
 
 			const urlBtn = target.closest<HTMLElement>('.csv-deck-gallery-url');
@@ -384,7 +385,7 @@ export class GalleryView {
 
 		component.registerDomEvent(this.containerEl, 'keydown', (event: KeyboardEvent) => {
 			if (event.metaKey || event.ctrlKey || event.altKey) return;
-			const target = event.target instanceof HTMLElement ? event.target : null;
+			const target = asElement(event.target);
 			const card = target?.closest<HTMLElement>('.csv-deck-gallery-card');
 			if (!card) return;
 
@@ -422,7 +423,7 @@ export class GalleryView {
 		});
 
 		component.registerDomEvent(this.containerEl, 'contextmenu', (event: MouseEvent) => {
-			const target = event.target instanceof HTMLElement ? event.target : null;
+			const target = asElement(event.target);
 			const card = target?.closest<HTMLElement>('.csv-deck-gallery-card');
 			if (!card) return;
 			const rowIndex = Number(card.dataset['row']);

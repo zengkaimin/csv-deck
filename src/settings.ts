@@ -2,8 +2,11 @@ import type { App } from 'obsidian';
 import { PluginSettingTab, Setting } from 'obsidian';
 
 import { formatSettingDefaultsNote, formatSettingWidthDesc, t } from './i18n.ts';
-import { DEFAULT_SETTINGS, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH } from './state.ts';
+import { DEFAULT_SETTINGS, MIN_COLUMN_WIDTH } from './state.ts';
 import type CsvDeckPlugin from './main.ts';
+
+/** The widest default the slider offers. A column can still be dragged wider than this. */
+const MAX_DEFAULT_COLUMN_WIDTH = 400;
 
 export class CsvDeckSettingTab extends PluginSettingTab {
 	private readonly plugin: CsvDeckPlugin;
@@ -49,10 +52,10 @@ export class CsvDeckSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('settingWidthName'))
-			.setDesc(formatSettingWidthDesc(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH))
+			.setDesc(formatSettingWidthDesc(MIN_COLUMN_WIDTH, MAX_DEFAULT_COLUMN_WIDTH))
 			.addSlider((slider) =>
 				slider
-					.setLimits(MIN_COLUMN_WIDTH, 400, 10)
+					.setLimits(MIN_COLUMN_WIDTH, MAX_DEFAULT_COLUMN_WIDTH, 10)
 					.setValue(this.plugin.settings.defaultColumnWidth)
 					.onChange(async (value) => {
 						this.plugin.settings.defaultColumnWidth = value;

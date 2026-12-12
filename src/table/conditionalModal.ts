@@ -2,7 +2,7 @@ import type { App } from 'obsidian';
 import { Modal, Setting, setIcon } from 'obsidian';
 
 import type { MessageKey } from '../i18n.ts';
-import { t } from '../i18n.ts';
+import { columnLabel, t } from '../i18n.ts';
 import { ICONS } from '../icons.ts';
 import type { FilterOperator } from './filterBuilderModel.ts';
 import { FILTER_OPERATORS, operatorNeedsValue } from './filterBuilderModel.ts';
@@ -140,7 +140,7 @@ class ConditionalRulesModal extends Modal {
 			const colSelect = topRow.createEl('select', { cls: 'dropdown csv-deck-filter-select is-col' });
 			for (const col of this.columns) {
 				const opt = colSelect.createEl('option', {
-					text: col.name || `Column ${col.index + 1}`,
+					text: columnLabel(col),
 					value: col.key,
 				});
 				if (col.key === rule.columnKey) opt.selected = true;

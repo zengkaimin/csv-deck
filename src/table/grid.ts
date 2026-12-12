@@ -1,7 +1,8 @@
 import type { App, Component, HoverParent } from 'obsidian';
 import { Keymap, Menu, Notice, Platform, SearchComponent, setIcon, setTooltip } from 'obsidian';
 
-import type { CsvDocument } from '../csv/document.ts';
+import { copyText } from '../clipboard.ts';
+import type { CsvDocument, CsvWarningKind } from '../csv/document.ts';
 import { cellValue, columnCount } from '../csv/document.ts';
 import {
 	deleteColumn,
@@ -18,6 +19,7 @@ import {
 import { COLUMN_TYPES } from '../csv/types.ts';
 import type { ColumnType } from '../csv/types.ts';
 import {
+	columnLabel,
 	columnTypeLabel,
 	formatBulkEditNotice,
 	formatColCount,
@@ -28,16 +30,21 @@ import {
 	formatFilterCount,
 	formatHiddenCount,
 	formatMatchCount,
+	formatPasteClippedNotice,
+	formatPasteSkippedNotice,
 	formatReplacedNotice,
 	formatRowCount,
 	formatRowsWrittenNotice,
 	formatSortCount,
 	formatTrimNotice,
+	formatWarningWhere,
 	formatWriteSortMessage,
+	linkHint,
 	summaryMenuLabel,
 	summaryShortLabel,
 	t,
 } from '../i18n.ts';
+import type { MessageKey } from '../i18n.ts';
 import { ICONS } from '../icons.ts';
 import { confirm, formulaPrompt, prompt } from '../modals.ts';
 import type { CsvDeckSettings } from '../state.ts';
@@ -46,6 +53,7 @@ import { BoardView } from './board.ts';
 import { CellSuggest } from './cellSuggest.ts';
 import { ChartView } from './chartView.ts';
 import { openConditionalRulesModal } from './conditionalModal.ts';
+import { asElement } from './dom.ts';
 import { promptCreateRow } from './createRowModal.ts';
 import { promptBulkEdit, promptDedupeRows } from './dataCleanModal.ts';
 import { planBulkEditColumn, planTrimColumn } from './dataCleanModel.ts';
@@ -78,7 +86,7 @@ import { openRowToNoteModal } from './rowToNoteModal.ts';
 import { openShortcutsModal } from './shortcutsModal.ts';
 import type { Summary } from './summary.ts';
 import { NUMERIC_SUMMARIES, SUMMARIES, summarize } from './summary.ts';
-import type { DisplayItem, RowGroup } from './viewHelpers.ts';
+import type { DisplayItem, RowGroup, SelectionStats } from './viewHelpers.ts';
 import {
 	PILL_TONES,
 	ROW_DENSITIES,
@@ -130,14 +138,20 @@ import {
  * no longer in the document.
  */
 
+/** What each thing the parser can warn about is called on screen. */
+const WARNING_TEXT: Record<CsvWarningKind, MessageKey> = { 'unclosed-quote': 'csvUnclosedQuote' };
+
 const ROW_NUMBER_WIDTH = 56;
 /** Rows rendered above and below the viewport, so a flick does not show a gap. */
 const OVERSCAN = 8;
+/** The widest table whose rows are drawn whole. Past this, a row is the columns in view. */
+const COLUMN_WINDOW_MIN = 30;
+/** Columns drawn to either side of the ones in view, so a sideways flick does not show a gap. */
+const COLUMN_OVERSCAN = 4;
 /** How far a pointer must travel on a resize handle before it counts as a drag. */
 const RESIZE_SLOP = 5;
 /** The furthest a drag past the edge of the table scrolls it in one frame. */
 const DRAG_SCROLL_MAX = 40;
-const LINK_HINT = Platform.isMacOS ? 'Cmd-click to open' : 'Ctrl-click to open';
 /** Cmd on a Mac, where Ctrl with a click is a right-click; Ctrl elsewhere. */
 const linkKey = (event: MouseEvent): boolean => (Platform.isMacOS ? event.metaKey : event.ctrlKey);
 /** What Shift with each key does to the far corner of a range: rows down, columns across. */
@@ -153,6 +167,10 @@ const SHIFT_STEPS: Partial<Record<string, { rows: number; columns: -1 | 0 | 1; p
 const LONG_PRESS_MS = 500;
 /** How far it may drift in that time and still be a press rather than a scroll. */
 const LONG_PRESS_SLOP = 10;
+/** The largest range whose sum is worked out on every step of selecting it. */
+const LIVE_STATS_CELLS = 20_000;
+/** How long a larger range has to hold still before its sum is. */
+const STATS_SETTLE_MS = 160;
 
 export interface GridHost {
 	readonly app: App;
@@ -178,6 +196,10 @@ export interface GridHost {
 /** What every row of one body render shares, worked out once for all of them. */
 interface RowPass {
 	columns: readonly Column[];
+	/** How many of them, from the left, are pinned and so drawn in every row. */
+	pinned: number;
+	/** The scrolling columns each row draws, by visible position. */
+	span: ColumnSpan;
 	/** Where each pinned column comes to rest, by visible position; null for one that scrolls. */
 	offsets: (number | null)[];
 	pills: ReadonlySet<string>;
@@ -186,6 +208,12 @@ interface RowPass {
 	search: string;
 	/** The rows and columns of the selected range, when it is more than one cell. */
 	range: { rows: ReadonlySet<number>; columns: ReadonlySet<number> } | null;
+}
+
+/** A run of columns by visible position, `last` not included. */
+interface ColumnSpan {
+	first: number;
+	last: number;
 }
 
 /** A row standing in for the rows above or below the window, sized through its one cell. */
@@ -264,6 +292,13 @@ export class TableGrid {
 	private mobileToolsOpen = false;
 	private inspectedRow: number | null = null;
 	private displayItems: DisplayItem[] = [];
+	/** The rows of `displayItems` in the order shown, and where each one sits. Both last as long as it does. */
+	private rowOrder: number[] | null = null;
+	private rowPositions: Map<number, number> | null = null;
+	/** The sum and average of the last range they were worked out for. */
+	private rangeStats: { order: readonly number[]; key: string; stats: SelectionStats } | null = null;
+	/** A range too large to total on every step of selecting it, waiting for the selection to stop moving. */
+	private statsTimer: number | null = null;
 	private groupColumn: Column | null = null;
 	private readonly collapsedGroups = new Set<string>();
 	private active: CellRef | null = null;
@@ -291,6 +326,8 @@ export class TableGrid {
 	private suppressTap = false;
 	private windowStart = 0;
 	private windowEnd = 0;
+	/** The columns the rendered rows were drawn with. */
+	private columnSpanDrawn: ColumnSpan = { first: 0, last: 0 };
 	/** The rendered rows by display position, for a scroll to keep the ones still in view. */
 	private rowEls = new Map<number, HTMLElement>();
 	/** The two spacer rows around the window, kept so a scroll can resize them in place. */
@@ -912,7 +949,7 @@ export class TableGrid {
 		const byKey = new Map(this.model.columns.map((col) => [col.key, col]));
 		for (const [colKey, expr] of entries) {
 			const col = byKey.get(colKey);
-			const colName = col ? col.name || `Column ${col.index + 1}` : colKey;
+			const colName = col ? columnLabel(col) : colKey;
 			const chip = this.activeFiltersBarEl.createDiv({ cls: 'csv-deck-active-filter-chip' });
 			const openBtn = chip.createEl('button', {
 				cls: 'csv-deck-active-filter-text',
@@ -964,7 +1001,7 @@ export class TableGrid {
 			setTooltip(this.groupEl, t('group'));
 			return;
 		}
-		const label = active.name || `Column ${active.index + 1}`;
+		const label = columnLabel(active);
 		this.groupLabelEl.setText(label.length > 14 ? `${label.slice(0, 13)}…` : label);
 		setTooltip(this.groupEl, `${t('group')}: ${label}`);
 	}
@@ -982,8 +1019,9 @@ export class TableGrid {
 	}
 
 	destroy(): void {
-		if (this.frame !== null) window.cancelAnimationFrame(this.frame);
+		if (this.frame !== null) this.scrollEl.win.cancelAnimationFrame(this.frame);
 		this.frame = null;
+		this.cancelStatsTimer();
 		this.stopDrag?.();
 		this.cancelEdit();
 		this.closeSuggest();
@@ -1342,9 +1380,7 @@ export class TableGrid {
 			messages.push(t('readOnlyNotice'));
 		}
 		for (const warning of doc.warnings.slice(0, 3)) {
-			const where =
-				warning.field === null ? `Row ${warning.row + 1}` : `Row ${warning.row + 1}, field ${warning.field + 1}`;
-			messages.push(`${where}: ${warning.message}`);
+			messages.push(`${formatWarningWhere(warning.row, warning.field)}: ${t(WARNING_TEXT[warning.kind])}`);
 		}
 		if (messages.length === 0) return;
 
@@ -1438,7 +1474,7 @@ export class TableGrid {
 				setIcon(mark, column.computed.error ? ICONS.alert : ICONS.formula);
 				if (column.computed.error) mark.addClass('is-broken');
 			}
-			const name = label.createSpan({ cls: 'csv-deck-header-name', text: column.name || `Column ${column.index + 1}` });
+			const name = label.createSpan({ cls: 'csv-deck-header-name', text: columnLabel(column) });
 			if (!column.name) name.addClass('is-unnamed');
 
 			const rank = sortRank(sort, column.index);
@@ -1673,7 +1709,7 @@ export class TableGrid {
 	/** Computes a comfortable width from visible values, kept in memory only. */
 	private autoFitColumn(column: Column): void {
 		const fitted = autoFitColumnWidth(
-			column.name || `Column ${column.index + 1}`,
+			columnLabel(column),
 			this.columnValues(column),
 			this.state.pills.includes(column.key),
 			MIN_COLUMN_WIDTH,
@@ -1716,6 +1752,9 @@ export class TableGrid {
 			// and the drag would stop dead. Pinned columns to the right of this one
 			// therefore sit at a stale offset until the pointer comes up.
 			this.renderColumns();
+			// Narrowing a column brings others into view, which a wide table has
+			// not drawn yet.
+			this.refreshWindow();
 		};
 		const up = () => {
 			handle.removeEventListener('pointermove', move);
@@ -1785,13 +1824,17 @@ export class TableGrid {
 	/** At most one window move per frame, however many scroll events arrive in it. */
 	private scheduleWindow(): void {
 		if (this.frame !== null) return;
-		this.frame = window.requestAnimationFrame(() => {
+		// The window the table is in: a popout's frames keep coming while the main
+		// window is minimised, and the main window's do not.
+		this.frame = this.scrollEl.win.requestAnimationFrame(() => {
 			this.frame = null;
 			this.refreshWindow();
 		});
 	}
 
 	private rebuildDisplay(): void {
+		this.rowOrder = null;
+		this.rowPositions = null;
 		const grouped = buildGroups(this.model, this.state.groupBy);
 		if (grouped) {
 			this.groupColumn = grouped.column;
@@ -1802,16 +1845,26 @@ export class TableGrid {
 		}
 	}
 
-	private visibleRowOrder(): number[] {
+	private visibleRowOrder(): readonly number[] {
+		if (this.rowOrder) return this.rowOrder;
 		const rows: number[] = [];
 		for (const item of this.displayItems) {
 			if (item.kind === 'row') rows.push(item.rowIndex);
 		}
+		this.rowOrder = rows;
 		return rows;
 	}
 
 	private displayPositionOf(rowIndex: number): number {
-		return this.displayItems.findIndex((item) => item.kind === 'row' && item.rowIndex === rowIndex);
+		let positions = this.rowPositions;
+		if (!positions) {
+			positions = new Map();
+			this.displayItems.forEach((item, position) => {
+				if (item.kind === 'row') positions?.set(item.rowIndex, position);
+			});
+			this.rowPositions = positions;
+		}
+		return positions.get(rowIndex) ?? -1;
 	}
 
 	/**
@@ -1842,15 +1895,28 @@ export class TableGrid {
 		const scrollTop = this.scrollEl.scrollTop;
 		const viewport = viewportHeight(this.scrollEl.clientHeight, this.scrollEl.win.innerHeight);
 		const headHeight = this.headEl.offsetHeight;
+		const visibleCols = this.visibleColumns();
+		// The columns drawn are kept for as long as they cover the ones in view,
+		// so a sideways scroll builds the window again once every few columns
+		// rather than at each one.
+		const inView = this.columnsInView(
+			visibleCols,
+			this.scrollEl.scrollLeft,
+			// Zero while the pane is not laid out, and then the window's is the most it could be.
+			this.scrollEl.clientWidth || this.scrollEl.win.innerWidth,
+		);
+		const drawn = this.columnSpanDrawn;
+		const sameColumns = !force && this.bodyFresh && drawn.first <= inView.first && drawn.last >= inView.last;
+		const span = sameColumns ? drawn : this.columnWindow(visibleCols, inView);
 		const total = this.displayItems.length;
 		const { first, last } = rowWindow(scrollTop, viewport, headHeight, height, total, OVERSCAN);
-		if (!force && this.bodyFresh && first === this.windowStart && last === this.windowEnd) return;
+		if (!force && this.bodyFresh && sameColumns && first === this.windowStart && last === this.windowEnd) return;
 
 		// Scrolling can take the row being edited off screen. The edit is kept
 		// rather than dropped, which is what a spreadsheet does too.
 		this.commitEdit();
+		this.columnSpanDrawn = span;
 
-		const visibleCols = this.visibleColumns();
 		if (total === 0 || visibleCols.length === 0) {
 			this.bodyEl.empty();
 			this.rowEls.clear();
@@ -1863,7 +1929,9 @@ export class TableGrid {
 
 		this.showEmptyState(false);
 
-		if (force || !this.bodyFresh || !this.slideWindow(first, last, total, height, visibleCols)) {
+		// Rows drawn with other columns cannot be kept, so a sideways move that
+		// changes the columns builds the window again. It is a few columns wide.
+		if (force || !this.bodyFresh || !sameColumns || !this.slideWindow(first, last, total, height, visibleCols)) {
 			if (force) this.groupSummaries.clear();
 			const fragment = createFragment();
 			this.rowEls = new Map();
@@ -1938,7 +2006,60 @@ export class TableGrid {
 		const range = this.rangeSets();
 		this.rangePainted = range !== null;
 		const checks = new Set(columns.filter((column) => this.isCheckColumn(column.index)).map((column) => column.index));
-		return { columns, offsets, pills: new Set(this.state.pills), checks, search: this.state.search.trim(), range };
+		return {
+			columns,
+			pinned: Math.min(this.state.pinned, columns.length),
+			span: this.columnSpanDrawn,
+			offsets,
+			pills: new Set(this.state.pills),
+			checks,
+			search: this.state.search.trim(),
+			range,
+		};
+	}
+
+	/**
+	 * The scrolling columns a row draws.
+	 *
+	 * Rows are virtualised because a file can have any number of them, and a
+	 * file can have any number of columns too: two hundred of them is twelve
+	 * thousand cells for one screen of rows, built again as the rows scroll. So
+	 * past `COLUMN_WINDOW_MIN` a row draws its pinned columns, the columns in
+	 * view and a few either side, and one empty cell spanning the rest on each
+	 * side. The header, the footer and the `<col>` widths are all still there
+	 * for every column, which is what keeps those empty cells the right width.
+	 */
+	private columnWindow(columns: readonly Column[], inView: ColumnSpan): ColumnSpan {
+		if (columns.length <= COLUMN_WINDOW_MIN) return inView;
+		const pinned = Math.min(this.state.pinned, columns.length);
+		return {
+			first: Math.max(pinned, inView.first - COLUMN_OVERSCAN),
+			last: Math.min(columns.length, inView.last + COLUMN_OVERSCAN),
+		};
+	}
+
+	/** The scrolling columns that are on screen, or all of them in a table too narrow to window. */
+	private columnsInView(columns: readonly Column[], scrollLeft: number, width: number): ColumnSpan {
+		const pinned = Math.min(this.state.pinned, columns.length);
+		if (columns.length <= COLUMN_WINDOW_MIN) return { first: pinned, last: columns.length };
+
+		let left = this.host.settings.showRowNumbers ? ROW_NUMBER_WIDTH : 0;
+		let first = columns.length;
+		let last = columns.length;
+		for (let index = 0; index < columns.length; index++) {
+			const column = columns[index];
+			if (!column) continue;
+			const right = left + this.widthOf(column);
+			if (index >= pinned) {
+				if (first === columns.length && right > scrollLeft) first = index;
+				if (left >= scrollLeft + width) {
+					last = index;
+					break;
+				}
+			}
+			left = right;
+		}
+		return { first: Math.min(first, last), last };
 	}
 
 	/** Always there, at zero height when nothing is on that side, so a scroll has one to resize. */
@@ -2042,7 +2163,7 @@ export class TableGrid {
 			const values = group.rows.map((r) => this.model.values.text(r, column));
 			const result = summarize(kind, values);
 			if (!result) continue;
-			chips.push({ column: `${column.name || `Col ${column.index + 1}`}:`, value: `${result.label} ${result.value}` });
+			chips.push({ column: `${columnLabel(column)}:`, value: `${result.label} ${result.value}` });
 			if (chips.length >= 3) break;
 		}
 		this.groupSummaries.set(group.key, chips);
@@ -2091,7 +2212,17 @@ export class TableGrid {
 		const active = this.active;
 		const rangeColumns = pass.range?.rows.has(rowIndex) ? pass.range.columns : null;
 
+		const { pinned, span } = pass;
 		pass.columns.forEach((column, visibleIndex) => {
+			// Outside the columns being drawn. The first one skipped on each side
+			// leaves a single cell as wide as all the ones skipped with it.
+			if (visibleIndex >= pinned && (visibleIndex < span.first || visibleIndex >= span.last)) {
+				if (visibleIndex === pinned || visibleIndex === span.last) {
+					const skipped = visibleIndex < span.first ? span.first - pinned : pass.columns.length - span.last;
+					row.createEl('td', { cls: 'csv-deck-gap', attr: { colspan: String(skipped) } });
+				}
+				return;
+			}
 			const cell = row.createEl('td', { cls: `csv-deck-cell is-${column.type}` });
 			cell.dataset['col'] = String(column.index);
 			const offset = pass.offsets[visibleIndex] ?? null;
@@ -2139,7 +2270,7 @@ export class TableGrid {
 				else pill.setText(text);
 			} else if (!isError && isUrl(text)) {
 				const link = content.createSpan({ cls: 'csv-deck-link' });
-				if (!Platform.isMobile) link.setAttr('title', LINK_HINT);
+				if (!Platform.isMobile) link.setAttr('title', linkHint(Platform.isMacOS));
 				if (searchQuery) appendHighlighted(link, text, searchQuery);
 				else link.setText(text);
 				if (Platform.isMobile) {
@@ -2155,7 +2286,7 @@ export class TableGrid {
 					if (run.kind === 'wikilink') {
 						const chip = content.createSpan({ cls: 'csv-deck-wikilink' });
 						chip.dataset['link'] = run.target;
-						if (!Platform.isMobile) chip.setAttr('title', LINK_HINT);
+						if (!Platform.isMobile) chip.setAttr('title', linkHint(Platform.isMacOS));
 						if (searchQuery) appendHighlighted(chip, run.label, searchQuery);
 						else chip.setText(run.label);
 					} else if (searchQuery) {
@@ -2565,7 +2696,7 @@ export class TableGrid {
 		if (this.groupColumn) this.renderBody();
 	}
 
-	private renderStatus(): void {
+	private renderStatus(settled = false): void {
 		this.statusEl.empty();
 		const doc = this.doc;
 		if (!doc) {
@@ -2576,26 +2707,19 @@ export class TableGrid {
 		this.root.toggleClass('has-native-status', !Platform.isMobile && this.host.onStatusChange !== undefined);
 
 		let selectionText: string | null = null;
+		this.cancelStatsTimer();
 		const area = this.isGridMode && this.rangeEnd ? this.currentArea() : null;
 		if (area && cellCount(area) > 1) {
-			const colsByIndex = new Map(this.model.columns.map((column) => [column.index, column]));
-			const values: string[] = [];
-			for (const row of area.rows) {
-				for (const colIndex of area.columns) {
-					const column = colsByIndex.get(colIndex);
-					if (column) values.push(this.model.values.text(row, column));
-				}
-			}
-			const stats = summarizeSelection(values);
-			const statParts = [`${t('selectedLabel')} ${stats.cells}`];
-			if (stats.numericCount > 0) {
+			const stats = this.rangeStatsOf(area, settled);
+			const statParts = [`${t('selectedLabel')} ${cellCount(area)}`];
+			if (stats && stats.numericCount > 0) {
 				statParts.push(`${t('sumLabel')} ${formatStatNumber(stats.sum)}`);
 				if (stats.average !== null) {
 					statParts.push(`${t('avgLabel')} ${formatStatNumber(stats.average)}`);
 				}
 			}
 			selectionText = statParts.join(' · ');
-			const copyPayload = stats.numericCount > 0 ? String(stats.sum) : selectionText;
+			const copyPayload = stats && stats.numericCount > 0 ? String(stats.sum) : selectionText;
 			const statBtn = this.statusEl.createEl('button', {
 				cls: 'csv-deck-status-selection',
 				text: selectionText,
@@ -2603,9 +2727,7 @@ export class TableGrid {
 			});
 			setTooltip(statBtn, t('clickToCopyStat'));
 			statBtn.addEventListener('click', () => {
-				void navigator.clipboard.writeText(copyPayload).then(() => {
-					new Notice(t('copiedStatNotice'));
-				});
+				void copyText(copyPayload, t('copiedStatNotice'));
 			});
 			if (Platform.isMobile) return;
 			this.statusEl.createSpan({ cls: 'csv-deck-status-sep', text: ' · ' });
@@ -2620,7 +2742,7 @@ export class TableGrid {
 				formatColCount(visibleCols, this.model.columns.length),
 			];
 			if (this.groupColumn && !this.isBoardMode && !this.isChartMode) {
-				compact.push(`${t('group')}: ${this.groupColumn.name || `col ${this.groupColumn.index + 1}`}`);
+				compact.push(`${t('group')}: ${columnLabel(this.groupColumn)}`);
 			}
 			this.statusEl.createSpan({ text: compact.join(' · ') });
 			return;
@@ -2635,7 +2757,7 @@ export class TableGrid {
 		];
 
 		if (this.groupColumn && !this.isBoardMode && !this.isChartMode) {
-			parts.push(`${t('group')}: ${this.groupColumn.name || `column ${this.groupColumn.index + 1}`}`);
+			parts.push(`${t('group')}: ${columnLabel(this.groupColumn)}`);
 		}
 
 		const sort = this.describeSort();
@@ -2646,13 +2768,54 @@ export class TableGrid {
 		this.host.onStatusChange?.({ text, selection: selectionText });
 	}
 
+	/**
+	 * The totals of a range, or null while a large one is still being dragged out.
+	 *
+	 * Totalling reads and parses every cell in the range, and the range changes
+	 * on every arrow key and every pixel of a drag. A million cells is a tenth of
+	 * a second each time, so past `LIVE_STATS_CELLS` the count is shown at once
+	 * and the sum follows when the selection has stopped moving.
+	 */
+	private rangeStatsOf(area: RangeArea, settled: boolean): SelectionStats | null {
+		const order = this.visibleRowOrder();
+		const key = `${this.docVersion} ${area.top} ${area.rows.length} ${area.columns.join(',')}`;
+		const known = this.rangeStats;
+		if (known && known.order === order && known.key === key) return known.stats;
+
+		if (!settled && cellCount(area) > LIVE_STATS_CELLS) {
+			this.statsTimer = this.scrollEl.win.setTimeout(() => {
+				this.statsTimer = null;
+				this.renderStatus(true);
+			}, STATS_SETTLE_MS);
+			return null;
+		}
+
+		const colsByIndex = new Map(this.model.columns.map((column) => [column.index, column]));
+		const values: string[] = [];
+		for (const row of area.rows) {
+			for (const colIndex of area.columns) {
+				const column = colsByIndex.get(colIndex);
+				if (column) values.push(this.model.values.text(row, column));
+			}
+		}
+		const stats = summarizeSelection(values);
+		this.rangeStats = { order, key, stats };
+		return stats;
+	}
+
+	private cancelStatsTimer(): void {
+		if (this.statsTimer === null) return;
+		this.scrollEl.win.clearTimeout(this.statsTimer);
+		this.statsTimer = null;
+	}
+
 	/** "status ↑, then year ↓", or null when nothing is sorted. */
 	private describeSort(): string | null {
 		const parts: string[] = [];
 		for (const entry of this.state.sort) {
 			const column = this.model.columns.find((candidate) => candidate.index === entry.column);
 			if (!column) continue;
-			parts.push(`${column.name || `column ${column.index + 1}`} ${entry.descending ? '↓' : '↑'}`);
+			parts.push(`${columnLabel(column)} ${entry.descending ? '↓' : '↑'}`);
 		}
 		if (parts.length === 0) return null;
 		return parts.join(', then ');
@@ -2903,7 +3066,7 @@ export class TableGrid {
 		event.clipboardData.setData('text/plain', toTsv(rows));
 		if (!cut) return;
 		if (this.host.readOnly) {
-			new Notice('Editing is off for this file, so the cells were copied but not cleared.');
+			new Notice(t('editingOffCutNotice'));
 			return;
 		}
 		const writes: CellWrite[] = [];
@@ -2921,7 +3084,7 @@ export class TableGrid {
 		if (!area) return;
 		event.preventDefault();
 		if (this.host.readOnly) {
-			new Notice('Editing is off for this file.');
+			new Notice(t('editingOffNotice'));
 			return;
 		}
 
@@ -2934,12 +3097,9 @@ export class TableGrid {
 		}
 		this.writeCells(plan.writes);
 
-		const left: string[] = [];
-		if (plan.cutRows > 0) left.push(plural(plan.cutRows, 'row'));
-		if (plan.cutColumns > 0) left.push(plural(plan.cutColumns, 'column'));
 		const notes: string[] = [];
-		if (left.length > 0) notes.push(`Pasted up to the edge of the table: ${left.join(' and ')} left out.`);
-		if (plan.skipped > 0) notes.push(`Skipped ${plural(plan.skipped, 'cell')} on computed columns.`);
+		if (plan.cutRows > 0 || plan.cutColumns > 0) notes.push(formatPasteClippedNotice(plan.cutRows, plan.cutColumns));
+		if (plan.skipped > 0) notes.push(formatPasteSkippedNotice(plan.skipped));
 		if (notes.length > 0) new Notice(notes.join(' '));
 	}
 
@@ -3540,6 +3700,13 @@ export class TableGrid {
 			return;
 		}
 
+		// In a wide table only the columns in view are drawn, and the cell to edit
+		// may have been scrolled out of them since it was selected.
+		if (!this.cellEl(row, column)) {
+			this.scrollColumnIntoView(column);
+			this.renderBody(false);
+		}
+
 		// Multi-select columns open a 1-click tag toggle menu right under the cell
 		// unless the user started typing directly or asked for raw text editing.
 		if (!forceText && initial === undefined && target && this.state.fieldFormats[target.key]?.kind === 'multiSelect') {
@@ -4042,7 +4209,7 @@ export class TableGrid {
 				.onClick(() => {
 					void prompt(this.host.app, {
 						title: t('addTag'),
-						label: column.name || `Column ${column.index + 1}`,
+						label: columnLabel(column),
 						cta: t('addCta'),
 					}).then((tag) => {
 						if (!tag || !tag.trim()) return;
@@ -4393,7 +4560,7 @@ export class TableGrid {
 	 * Everything about it lives in the view state beside the sort and the filters
 	 * — the formula included — so the CSV keeps exactly the columns it had, and
 	 * another tool reading the same file sees no trace of this. That is the whole
-	 * argument for having them: see docs/decisions.md.
+	 * argument for having them.
 	 */
 	private async addDerivedColumn(): Promise<void> {
 		const draft = await formulaPrompt(this.host.app, {
@@ -4494,7 +4661,7 @@ export class TableGrid {
 		if (!doc) return;
 
 		if (this.host.settings.confirmDestructive) {
-			const label = column.name || `Column ${column.index + 1}`;
+			const label = columnLabel(column);
 			const ok = await confirm(this.host.app, {
 				title: t('deleteColumnMenu'),
 				message: formatDeleteColumnMessage(label, doc.rows.length),
@@ -4632,7 +4799,7 @@ export class TableGrid {
 		if (this.active) this.cellEl(this.active.row, this.active.column)?.addClass('is-active');
 	}
 
-	private inspectorRowOrder(): number[] {
+	private inspectorRowOrder(): readonly number[] {
 		if (this.isBoardMode) {
 			const boardRows = this.board.rowOrder();
 			return boardRows.length > 0 ? boardRows : [...this.model.visible];
@@ -4829,7 +4996,7 @@ export class TableGrid {
 		const writes = planBulkEditColumn(this.doc, rows, result.column.index, result.value);
 		if (writes.length === 0) return;
 		this.writeCells(writes);
-		new Notice(formatBulkEditNotice(writes.length, result.column.name || `Column ${result.column.index + 1}`));
+		new Notice(formatBulkEditNotice(writes.length, columnLabel(result.column)));
 	}
 
 	private openCreateNoteFromRow(rowIndex: number): void {
@@ -4926,7 +5093,7 @@ export class TableGrid {
 			for (const column of this.model.columns) {
 				menu.addItem((item) =>
 					item
-						.setTitle(column.name || `Column ${column.index + 1}`)
+						.setTitle(columnLabel(column))
 						.setChecked(this.state.groupBy === column.key)
 						.onClick(() => this.setGroupBy(column.key)),
 				);
@@ -4970,7 +5137,7 @@ export class TableGrid {
 			for (const entry of this.state.sort) {
 				const column = this.model.columns.find((candidate) => candidate.index === entry.column);
 				if (!column) continue;
-				const label = column.name || `Column ${column.index + 1}`;
+				const label = columnLabel(column);
 				menu.addItem((item) =>
 					item
 						.setTitle(`${label} (${entry.descending ? '↓' : '↑'})`)
@@ -5006,7 +5173,7 @@ export class TableGrid {
 		for (const column of this.model.columns) {
 			menu.addItem((item) =>
 				item
-					.setTitle(column.name || `Column ${column.index + 1}`)
+					.setTitle(columnLabel(column))
 					.onClick(() => this.applySort(nextSort(this.state.sort, column.index, this.state.sort.length > 0))),
 			);
 		}
@@ -5037,10 +5204,6 @@ export class TableGrid {
 	}
 }
 
-function asElement(target: EventTarget | null): HTMLElement | null {
-	return target instanceof HTMLElement ? target : null;
-}
-
 /** Something the user is typing into, whose keystrokes are not the grid's business. */
 function isTextInput(target: EventTarget | null): boolean {
 	const el = asElement(target);
@@ -5050,10 +5213,6 @@ function isTextInput(target: EventTarget | null): boolean {
 
 function clamp(value: number, min: number, max: number): number {
 	return Math.max(min, Math.min(max, value));
-}
-
-function plural(count: number, word: string): string {
-	return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
 function formatStatNumber(value: number): string {

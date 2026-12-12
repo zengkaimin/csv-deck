@@ -1,7 +1,8 @@
 import type { Component } from 'obsidian';
-import { Notice, loadMermaid, setIcon, setTooltip } from 'obsidian';
+import { loadMermaid, setIcon, setTooltip } from 'obsidian';
 
-import { t } from '../i18n.ts';
+import { copyText } from '../clipboard.ts';
+import { columnLabel, t } from '../i18n.ts';
 import { ICONS } from '../icons.ts';
 import type { ChartConfig, ChartMetric, ChartSort, ChartSummary, ChartType } from './chartModel.ts';
 import {
@@ -130,7 +131,7 @@ export class ChartView {
 			otherLabel: t('chartOther'),
 		});
 
-		const groupTitle = groupCol.name || `Column ${groupCol.index + 1}`;
+		const groupTitle = columnLabel(groupCol);
 		const yLabel = this.metricAxisLabel(valueCol);
 		const diagramTitle = `${yLabel} · ${groupTitle}`;
 		this.lastMermaidSource = buildMermaidChartSource(summary, {
@@ -175,7 +176,7 @@ export class ChartView {
 	}
 
 	private metricAxisLabel(valueCol: Column | null): string {
-		const colName = valueCol?.name || (valueCol ? `Col ${valueCol.index + 1}` : '');
+		const colName = valueCol ? columnLabel(valueCol) : '';
 		switch (this.metric) {
 			case 'count':
 				return t('chartMetricCount');
@@ -217,7 +218,7 @@ export class ChartView {
 
 		addSelect(
 			t('chartGroupBy'),
-			columns.map((col) => ({ value: col.key, text: col.name || `Column ${col.index + 1}` })),
+			columns.map((col) => ({ value: col.key, text: columnLabel(col) })),
 			groupCol.key,
 			(value) => {
 				this.groupKey = value;
@@ -249,7 +250,7 @@ export class ChartView {
 		if (this.metric !== 'count' && numericCols.length > 0 && valueCol) {
 			addSelect(
 				t('chartValueCol'),
-				numericCols.map((col) => ({ value: col.key, text: col.name || `Column ${col.index + 1}` })),
+				numericCols.map((col) => ({ value: col.key, text: columnLabel(col) })),
 				valueCol.key,
 				(value) => {
 					this.valueKey = value;
@@ -314,9 +315,7 @@ export class ChartView {
 		setTooltip(copyBtn, t('copyMermaid'));
 		copyBtn.addEventListener('click', () => {
 			if (!this.lastMermaidSource) return;
-			void navigator.clipboard.writeText(wrapMermaidCodeFence(this.lastMermaidSource)).then(() => {
-				new Notice(t('copiedMermaidNotice'));
-			});
+			void copyText(wrapMermaidCodeFence(this.lastMermaidSource), t('copiedMermaidNotice'));
 		});
 	}
 
@@ -327,7 +326,7 @@ export class ChartView {
 		this.kpiCard(row, t('chartKpiGroups'), summary.groupCount.toLocaleString());
 
 		if (this.metric !== 'count' && valueCol) {
-			const label = `${valueCol.name || `Col ${valueCol.index + 1}`} (${t('chartKpiTotal')})`;
+			const label = `${columnLabel(valueCol)} (${t('chartKpiTotal')})`;
 			const avgSub =
 				summary.metricAverage !== null
 					? `${t('avgLabel')} ${formatCompact(summary.metricAverage)}`

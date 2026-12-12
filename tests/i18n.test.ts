@@ -11,9 +11,17 @@ import {
 	formatMoreFields,
 	formatRowCount,
 	formatRowNumber,
+	columnLabel,
+	formatPasteClippedNotice,
+	formatPasteSkippedNotice,
 	formatSortCount,
+	formatWarningWhere,
+	formulaText,
+	linkHint,
+	setAppLanguage,
 	t,
 } from '../src/i18n.ts';
+import { parseFormula } from '../src/table/formula.ts';
 
 describe('i18n', () => {
 	test('detects Chinese variants and defaults all other locales to English', () => {
@@ -70,5 +78,44 @@ describe('i18n', () => {
 
 		assert.equal(formatRowNumber(7, 'en'), 'Row 7');
 		assert.equal(formatRowNumber(7, 'zh'), '第 7 行');
+	});
+	test('names a column by its header, or by its position when the header is blank', () => {
+		assert.equal(columnLabel({ name: 'Price', index: 2 }, 'zh'), 'Price');
+		assert.equal(columnLabel({ name: '', index: 2 }, 'en'), 'Column 3');
+		assert.equal(columnLabel({ name: '', index: 2 }, 'zh'), '第 3 列');
+	});
+
+	test('says what a paste left out in both languages', () => {
+		assert.equal(formatPasteClippedNotice(1, 0, 'en'), 'Pasted up to the edge of the table: 1 row left out.');
+		assert.equal(
+			formatPasteClippedNotice(2, 3, 'en'),
+			'Pasted up to the edge of the table: 2 rows and 3 columns left out.',
+		);
+		assert.equal(formatPasteClippedNotice(2, 3, 'zh'), '已粘贴到表格边缘，超出的 2 行和 3 列未粘贴。');
+		assert.equal(formatPasteSkippedNotice(1, 'en'), 'Skipped 1 cell on computed columns.');
+		assert.equal(formatPasteSkippedNotice(4, 'zh'), '已跳过计算列上的 4 个单元格。');
+	});
+
+	test('locates a parse warning and words the link hint per platform', () => {
+		assert.equal(formatWarningWhere(0, null, 'en'), 'Row 1');
+		assert.equal(formatWarningWhere(0, 1, 'en'), 'Row 1, field 2');
+		assert.equal(formatWarningWhere(0, 1, 'zh'), '第 1 行第 2 个字段');
+		assert.equal(linkHint(true, 'en'), 'Cmd-click to open');
+		assert.equal(linkHint(false, 'zh'), '按住 Ctrl 点击打开');
+	});
+
+	test('words formula errors in the app language', () => {
+		try {
+			setAppLanguage('zh');
+			assert.equal(formulaText.divideByZero(), '除数为零。');
+			assert.equal(formulaText.unknownColumn('price'), '没有名为“price”的列。');
+			assert.throws(() => parseFormula('frobnicate(1)'), /没有名为“frobnicate”的函数/);
+			setAppLanguage('en');
+			assert.equal(formulaText.divideByZero(), 'Dividing by zero.');
+			assert.equal(formulaText.wrongArgumentCount('year(date)', 1), 'year(date) does not take 1 argument.');
+			assert.throws(() => parseFormula('frobnicate(1)'), /no function called “frobnicate”/);
+		} finally {
+			setAppLanguage(null);
+		}
 	});
 });

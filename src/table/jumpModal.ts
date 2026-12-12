@@ -1,7 +1,7 @@
 import type { App, FuzzyMatch } from 'obsidian';
 import { FuzzySuggestModal } from 'obsidian';
 
-import { columnTypeLabel, formatRowNumber, t } from '../i18n.ts';
+import { columnLabel, columnTypeLabel, formatRowNumber, t } from '../i18n.ts';
 import type { Column, TableModel } from './viewModel.ts';
 
 /**
@@ -127,7 +127,7 @@ class JumpToColumnModal extends FuzzySuggestModal<Column> {
 	}
 
 	override getItemText(column: Column): string {
-		const name = column.name || `Column ${column.index + 1}`;
+		const name = columnLabel(column);
 		return `${name} ${columnTypeLabel(column.type)}`;
 	}
 
@@ -138,7 +138,7 @@ class JumpToColumnModal extends FuzzySuggestModal<Column> {
 		top.createSpan({ cls: 'csv-deck-jump-badge', text: `#${column.index + 1}` });
 		const nameEl = top.createSpan({
 			cls: 'csv-deck-jump-title',
-			text: column.name || `Column ${column.index + 1}`,
+			text: columnLabel(column),
 		});
 		if (!column.name) nameEl.addClass('is-unnamed');
 		top.createSpan({ cls: 'csv-deck-card-badge', text: columnTypeLabel(column.type) });

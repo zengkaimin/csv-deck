@@ -53,6 +53,33 @@ describe('parseCsv', () => {
 		assert.deepEqual(values('"say ""hi""",b'), [['say "hi"', 'b']]);
 	});
 
+	test('a quoted value reads the same a run at a time as a character at a time', () => {
+		const alphabet = ['"', '"', ',', '\n', 'a', ' '];
+		let seed = 7;
+		const next = (): number => (seed = (seed * 48271) % 2147483647);
+		for (let round = 0; round < 3000; round++) {
+			let text = '"';
+			const length = next() % 14;
+			for (let i = 0; i < length; i++) text += alphabet[next() % alphabet.length];
+
+			let expected = '';
+			let closed = false;
+			for (let i = 1; i < text.length; i++) {
+				if (text[i] !== '"') expected += text[i];
+				else if (text[i + 1] === '"') expected += text[i++];
+				else {
+					closed = true;
+					break;
+				}
+			}
+
+			const doc = parseCsv(text, { delimiter: ',' });
+			assert.equal(doc.rows[0]?.fields[0]?.value, expected, JSON.stringify(text));
+			const warned = doc.warnings.some((warning) => warning.row === 0 && warning.field === 0);
+			assert.equal(warned, !closed, JSON.stringify(text));
+		}
+	});
+
 	test('a delimiter inside quotes does not split', () => {
 		assert.deepEqual(values('"a,b",c'), [['a,b', 'c']]);
 	});
@@ -76,6 +103,7 @@ describe('parseCsv', () => {
 	test('an unterminated quote is a warning, not an exception', () => {
 		const doc = parseCsv('a,"b\nc,d');
 		assert.equal(doc.warnings.length, 1);
+		assert.equal(doc.warnings[0]?.kind, 'unclosed-quote');
 		assert.equal(doc.warnings[0]?.row, 0);
 		assert.equal(doc.warnings[0]?.field, 1);
 		assert.equal(doc.rows.length, 1);

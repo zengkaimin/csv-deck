@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
+import { setAppLanguage } from '../src/i18n.ts';
 import type { FormulaValue } from '../src/table/formula.ts';
 import { FormulaError, evaluate, formatValue, formulaError, parseFormula } from '../src/table/formula.ts';
+
+// The wording under test is the English; without this the suite follows the machine's locale.
+setAppLanguage('en');
 
 const ROW: Record<string, string> = {
 	title: 'Zulu',

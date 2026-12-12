@@ -26,7 +26,11 @@ export interface Row {
 	eol: string;
 }
 
+/** What went wrong, as something a caller can name in its own words and language. */
+export type CsvWarningKind = 'unclosed-quote';
+
 export interface CsvWarning {
+	kind: CsvWarningKind;
 	/** Zero-based row index in the file. */
 	row: number;
 	/** Zero-based field index, or null when the problem is the row as a whole. */

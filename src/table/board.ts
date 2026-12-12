@@ -1,7 +1,7 @@
 import type { Component } from 'obsidian';
 import { Menu, Notice, setIcon, setTooltip } from 'obsidian';
 
-import { formatShowMore, t } from '../i18n.ts';
+import { columnLabel, formatShowMore, t } from '../i18n.ts';
 import { ICONS } from '../icons.ts';
 import { isUrl } from './fields.ts';
 import { appendHighlighted } from './inspector.ts';
@@ -12,6 +12,7 @@ import type { RowGroup } from './viewHelpers.ts';
 import { buildGroups, pickBoardColumn, shortenUrl, visibleColumnsOf } from './viewHelpers.ts';
 import type { Column, TableModel, ViewState } from './viewModel.ts';
 import { CELL_ERROR, isFiltering } from './viewModel.ts';
+import { asElement } from './dom.ts';
 
 /**
  * Session-only Kanban Board view.
@@ -85,7 +86,7 @@ export class BoardView {
 
 		this.barEl.toggleClass('is-hidden', boardCol === null);
 		if (boardCol) {
-			this.colLabelEl.setText(boardCol.name || `Column ${boardCol.index + 1}`);
+			this.colLabelEl.setText(columnLabel(boardCol));
 		}
 
 		this.lanesEl.empty();
@@ -182,7 +183,7 @@ export class BoardView {
 		for (const column of model.columns) {
 			menu.addItem((item) =>
 				item
-					.setTitle(column.name || `Column ${column.index + 1}`)
+					.setTitle(columnLabel(column))
 					.setChecked(this.boardColumn?.key === column.key)
 					.onClick(() => this.host.onChangeBoardColumn(column.key)),
 			);
@@ -301,7 +302,7 @@ export class BoardView {
 				const item = fields.createDiv({ cls: 'csv-deck-gallery-field' });
 				item.createDiv({
 					cls: 'csv-deck-gallery-field-label',
-					text: column.name || `Column ${column.index + 1}`,
+					text: columnLabel(column),
 				});
 				const valEl = item.createDiv({ cls: `csv-deck-gallery-field-value is-${column.type}` });
 				const format = this.state?.fieldFormats[column.key];
@@ -333,7 +334,7 @@ export class BoardView {
 		const component = this.host.component;
 
 		component.registerDomEvent(this.lanesEl, 'click', (event: MouseEvent) => {
-			const target = event.target instanceof HTMLElement ? event.target : null;
+			const target = asElement(event.target);
 			if (!target) return;
 
 			const urlBtn = target.closest<HTMLElement>('.csv-deck-gallery-url');
@@ -351,7 +352,7 @@ export class BoardView {
 
 		component.registerDomEvent(this.lanesEl, 'keydown', (event: KeyboardEvent) => {
 			if (event.metaKey || event.ctrlKey || event.altKey) return;
-			const target = event.target instanceof HTMLElement ? event.target : null;
+			const target = asElement(event.target);
 			const card = target?.closest<HTMLElement>('.csv-deck-board-card');
 			if (!card) return;
 			const rowIndex = Number(card.dataset['row']);
@@ -420,7 +421,7 @@ export class BoardView {
 		});
 
 		component.registerDomEvent(this.lanesEl, 'contextmenu', (event: MouseEvent) => {
-			const target = event.target instanceof HTMLElement ? event.target : null;
+			const target = asElement(event.target);
 			const card = target?.closest<HTMLElement>('.csv-deck-board-card');
 			if (!card) return;
 			const rowIndex = Number(card.dataset['row']);
@@ -431,7 +432,7 @@ export class BoardView {
 
 		// Drag-and-drop across swimlanes directly edits the row's lane cell.
 		component.registerDomEvent(this.lanesEl, 'dragstart', (event: DragEvent) => {
-			const target = event.target instanceof HTMLElement ? event.target : null;
+			const target = asElement(event.target);
 			const card = target?.closest<HTMLElement>('.csv-deck-board-card');
 			if (!card) return;
 			if (this.host.readOnly || this.boardColumn?.computed) {
@@ -456,7 +457,7 @@ export class BoardView {
 
 		component.registerDomEvent(this.lanesEl, 'dragover', (event: DragEvent) => {
 			if (this.draggedRow === null) return;
-			const target = event.target instanceof HTMLElement ? event.target : null;
+			const target = asElement(event.target);
 			const lane = target?.closest<HTMLElement>('.csv-deck-board-lane');
 			if (!lane) return;
 			event.preventDefault();
@@ -468,16 +469,16 @@ export class BoardView {
 		});
 
 		component.registerDomEvent(this.lanesEl, 'dragleave', (event: DragEvent) => {
-			const target = event.target instanceof HTMLElement ? event.target : null;
+			const target = asElement(event.target);
 			const lane = target?.closest<HTMLElement>('.csv-deck-board-lane');
-			const related = event.relatedTarget instanceof HTMLElement ? event.relatedTarget : null;
+			const related = asElement(event.relatedTarget);
 			if (lane && (!related || !lane.contains(related))) {
 				lane.removeClass('is-drop-target');
 			}
 		});
 
 		component.registerDomEvent(this.lanesEl, 'drop', (event: DragEvent) => {
-			const target = event.target instanceof HTMLElement ? event.target : null;
+			const target = asElement(event.target);
 			const lane = target?.closest<HTMLElement>('.csv-deck-board-lane');
 			const rowIndex = this.draggedRow;
 			const boardCol = this.boardColumn;

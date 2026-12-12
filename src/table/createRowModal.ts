@@ -1,7 +1,7 @@
 import type { App } from 'obsidian';
 import { Modal, Setting } from 'obsidian';
 
-import { columnTypeLabel, t } from '../i18n.ts';
+import { columnLabel, columnTypeLabel, t } from '../i18n.ts';
 import { parseBoolean } from '../csv/types.ts';
 import { toggleBooleanText } from './inspectorModel.ts';
 import type { FieldFormat } from './richFields.ts';
@@ -72,7 +72,7 @@ class CreateRowModal extends Modal {
 			const head = fieldEl.createDiv({ cls: 'csv-deck-create-field-head' });
 			const label = head.createSpan({
 				cls: 'csv-deck-create-field-name',
-				text: column.name || `Column ${column.index + 1}`,
+				text: columnLabel(column),
 			});
 			if (!column.name) label.addClass('is-unnamed');
 			if (column.type !== 'text') {

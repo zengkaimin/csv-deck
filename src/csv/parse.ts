@@ -83,30 +83,30 @@ function readQuoted(
 	field: number,
 	warnings: CsvWarning[],
 ): { value: string; next: number } {
-	let index = start + 1;
+	// Copied a run at a time, from one quote to the next. Appending a character
+	// at a time leaves every value a chain of fragments that the first sort or
+	// search over the column then has to flatten, cell by cell.
+	let chunk = start + 1;
 	let value = '';
 
-	while (index < body.length) {
-		const char = body[index];
-		if (char !== '"') {
-			value += char;
-			index++;
+	for (;;) {
+		const quote = body.indexOf('"', chunk);
+		if (quote < 0) break;
+		if (body[quote + 1] === '"') {
+			value += body.slice(chunk, quote + 1);
+			chunk = quote + 2;
 			continue;
 		}
-		if (body[index + 1] === '"') {
-			value += '"';
-			index += 2;
-			continue;
-		}
-		return { value, next: index + 1 };
+		return { value: value + body.slice(chunk, quote), next: quote + 1 };
 	}
 
 	warnings.push({
+		kind: 'unclosed-quote',
 		row,
 		field,
 		message: 'A quoted field is never closed — everything after it is read as one cell.',
 	});
-	return { value, next: index };
+	return { value: value + body.slice(chunk), next: body.length };
 }
 
 function isEol(body: string, index: number): boolean {

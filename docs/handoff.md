@@ -16,7 +16,7 @@
    - **所有视图状态（视图模式、筛选、排序、分组、列宽、隐藏列、公式列、富字段格式、固定标签配色、条件格式规则）绝不修改 `.csv` 文件。**
 2. **零附属文件（Zero Sidecar Files in Vault）**
    - 所有按文件路径保存的元数据统一存储在 `.obsidian/plugins/csv-deck/data.json` 中，绝不在用户 Vault 内生成 `.formulas.json` 等额外文件。
-   - 通过 `vault.on('rename')` / `vault.on('delete')` 实时迁移/清理，启动后在 `onLayoutReady` 清理离线删除的死路径。
+   - 通过 `vault.on('rename')` / `vault.on('delete')` 实时迁移/清理。在 Obsidian 之外删除的文件不会在启动时清理：同步中的 Vault 里文件可能晚于 `data.json` 到达，按"文件不存在"清理会误删别的设备上的视图状态。这类条目由 `pruneFiles` 的 200 条上限按新旧淘汰（`state.ts` 里的 `pruneMissingPaths` 有单测但未接入）。
 3. **100% 主题自适应 + 原生体验 + 双语自动切换**
    - 严禁硬编码浅色/深色背景或主色，一律基于 Obsidian CSS 变量（`--interactive-accent`、`--text-accent`、`--background-primary`、`--color-*` + `color-mix`）。
    - 图标统一使用 `src/icons.ts` 内置的定制 `100×100` Linear 风格双色 SVG 图标集（不依赖 Lucide）。
@@ -30,11 +30,12 @@
 src/
 ├── main.ts                  插件注册、19+ 命令面板指令、File Explorer 右键菜单、桌面状态栏、data.json 防抖读写与路径跟随
 ├── view.ts                  CsvDeckView (TextFileView)：读写文件、往返校验、撤销/重做栈、纯文本切换、pane 菜单、leaf Scope 快捷键
-├── embed.ts                 Markdown `![[file.csv]]` 实时预览卡片 post-processor
+├── embed.ts                 Markdown `![[file.csv]]` 嵌入卡片：阅读模式走 post-processor，实时预览走 CodeMirror 扩展
 ├── commands.ts              新建 CSV、Markdown 表格转 CSV、筛选结果导出新 CSV、整表复制 Markdown
+├── clipboard.ts             写剪贴板并在失败时提示（全插件统一入口）
 ├── markdownTable.ts         纯函数 Markdown 管道表解析/序列化（无 Obsidian 依赖）
-├── state.ts                 data.json 数据结构、解析、向后兼容迁移、重置与死路径清理（无 Obsidian 依赖）
-├── history.ts               文本快照撤销/重做栈（无 Obsidian 依赖）
+├── state.ts                 data.json 数据结构、解析、向后兼容迁移、重置与条目上限淘汰（无 Obsidian 依赖）
+├── history.ts               撤销/重做栈，每步只存序列化文本的差异补丁（无 Obsidian 依赖）
 ├── i18n.ts                  EN / ZH 双语字典与格式化函数（无 Obsidian 依赖）
 ├── icons.ts                 定制 100×100 双色 SVG 图标集注册
 ├── modals.ts                确认框、输入框、公式编辑器弹窗
@@ -61,6 +62,7 @@ src/
     ├── fields.ts            布尔值识别、URL 判定、枚举选项提取（纯函数）
     ├── range.ts             矩形选区、TSV 复制粘贴规划（纯函数）
     ├── richRender.ts        表格/画廊/看板/详情卡片/嵌入预览共用的富字段 DOM 渲染器
+    ├── dom.ts               弹出窗口安全的 DOM 类型守卫（`asElement` / `isTextEntry`）
     ├── grid.ts              主视图编排器：单行工具栏、活跃筛选胶囊条、虚拟滚动表格、事件委托、键盘导航、列/行菜单
     ├── gallery.ts           响应式卡片画廊视图（支持封面缩略图、分组、分页、条件高亮、键盘导航）
     ├── board.ts             拖拽看板视图（泳道切换、按泳道加载更多、条件高亮、拖拽写回 CSV、`Shift+←/→` 键盘移卡）
@@ -129,6 +131,7 @@ src/
    - 插件内所有自定义按钮选择器必须写成 `.csv-deck button.csv-deck-xxx`（移动端同步加 `.is-mobile .csv-deck button.csv-deck-xxx`），并显式重置 `height`、`box-shadow`、`background-color`。
 4. **虚拟滚动防回弹规则**
    - `grid.ts` 中 `renderBody()` 必须在清空 `tbody` **之前**读取 `scrollTop`、`clientHeight`、`offsetHeight`，否则浏览器强制重排会把滚动条瞬间夹回 0。
+   - 超过 30 列的表按列虚拟化：一行只画固定列、视口内的列和两侧各 4 列，其余用 `td.csv-deck-gap`（`colspan`）占位，表头、表尾和 `<col>` 仍是全量。因此**不能假设某个单元格一定在 DOM 里**：`cellEl()` 可能返回 `null`，需要操作单元格时先 `scrollColumnIntoView()` 再 `renderBody(false)`（见 `beginEdit`）。
 5. **8 色语义色板统一编号**
    - `is-tone-0..7`（以及 `is-rule-tone-0..7`）在 `styles.css`、`conditionalModal.ts`、`chartView.ts` 中统一为：
      `0=蓝(--color-blue)`, `1=绿(--color-green)`, `2=橙(--color-orange)`, `3=紫(--color-purple)`, `4=粉(--color-pink)`, `5=青(--color-cyan)`, `6=黄(--color-yellow)`, `7=红(--color-red)`；图表空值桶单独使用 `is-tone-empty`（`--text-faint`）。

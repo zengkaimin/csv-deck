@@ -1,6 +1,7 @@
 import type { HoverParent, HoverPopover, Menu, WorkspaceLeaf } from 'obsidian';
 import { Notice, Scope, TextFileView, setIcon, setTooltip } from 'obsidian';
 
+import { copyText } from './clipboard.ts';
 import { exportMatrixToCsvFile } from './commands.ts';
 import type { CsvDocument } from './csv/document.ts';
 import { parseCsv } from './csv/parse.ts';
@@ -11,6 +12,7 @@ import { t } from './i18n.ts';
 import { ICONS } from './icons.ts';
 import { toMarkdownTable } from './markdownTable.ts';
 import type { CsvDeckSettings } from './state.ts';
+import { asElement, isTextEntry } from './table/dom.ts';
 import { TableGrid } from './table/grid.ts';
 import type { GridHost } from './table/grid.ts';
 import type { ViewMode, ViewState } from './table/viewModel.ts';
@@ -112,6 +114,12 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 			return;
 		}
 
+		// The same file with different contents: a sync, another pane on it, a
+		// script, or the text editor here. Nothing about how it is being looked at
+		// has changed, so the search, the sort and the cell the cursor is on stay
+		// as they are instead of going back to what was last saved.
+		const reloaded = !clear && this.doc !== null;
+
 		this.data = data;
 		if (clear) this.clear();
 
@@ -124,10 +132,9 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 			console.warn('[csv-deck] round-trip check failed, editing disabled for', this.file?.path);
 		}
 
-		const path = this.file?.path ?? '';
-		this.state = this.host.viewStateFor(path);
+		if (!reloaded) this.state = this.host.viewStateFor(this.file?.path ?? '');
 		if (this.source && this.sourceEl) this.sourceEl.value = data;
-		this.grid?.setDocument(this.doc, this.state);
+		this.grid?.setDocument(this.doc, this.state, reloaded);
 		this.updateSourceToggle();
 	}
 
@@ -451,14 +458,8 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 		for (const key of ['ArrowDown', 'ArrowUp'] as const) {
 			scope.register([], key, (event) => {
 				if (this.source) return true;
-				const target = event.target instanceof Node ? event.target : null;
-				if (
-					target instanceof HTMLInputElement ||
-					target instanceof HTMLTextAreaElement ||
-					(target instanceof HTMLElement && target.isContentEditable)
-				) {
-					return true;
-				}
+				const target = asElement(event.target);
+				if (isTextEntry(target) || target?.isContentEditable) return true;
 				if (target && this.contentEl.contains(target)) return true;
 				if (target && target !== this.contentEl.doc.body && !this.containerEl.contains(target)) return true;
 				if (this.grid?.focusAndStep(key)) {
@@ -612,8 +613,7 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 			new Notice(t('noRowsMatch'));
 			return;
 		}
-		await navigator.clipboard.writeText(toMarkdownTable(matrix));
-		new Notice(t('copiedMarkdownNotice'));
+		await copyText(toMarkdownTable(matrix), t('copiedMarkdownNotice'));
 	}
 
 	private updateSourceToggle(): void {
@@ -629,15 +629,16 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 			new Notice(t('fileEmpty'));
 			return;
 		}
-		await navigator.clipboard.writeText(toMarkdownTable(toMatrix(this.doc)));
-		new Notice(t('copiedMarkdownNotice'));
+		await copyText(toMarkdownTable(toMatrix(this.doc)), t('copiedMarkdownNotice'));
 	}
 }
 
 function isDirtyCardInput(target: EventTarget | null): boolean {
+	const el = asElement(target);
 	return (
-		target instanceof HTMLTextAreaElement &&
-		target.classList.contains('csv-deck-card-input') &&
-		target.dataset['dirty'] === 'true'
+		el !== null &&
+		el.instanceOf(HTMLTextAreaElement) &&
+		el.classList.contains('csv-deck-card-input') &&
+		el.dataset['dirty'] === 'true'
 	);
 }

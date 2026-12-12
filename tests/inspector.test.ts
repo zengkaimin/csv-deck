@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
+import { setAppLanguage } from '../src/i18n.ts';
 import { parseCsv } from '../src/csv/parse.ts';
 import {
 	buildRowCard,
@@ -14,6 +15,9 @@ import {
 } from '../src/table/inspectorModel.ts';
 import type { ViewState } from '../src/table/viewModel.ts';
 import { buildModel, emptyViewState } from '../src/table/viewModel.ts';
+
+// The wording under test is the English; without this the suite follows the machine's locale.
+setAppLanguage('en');
 
 function state(parts: Partial<ViewState> = {}): ViewState {
 	return { ...emptyViewState(), ...parts };

@@ -6,6 +6,12 @@ Browse, analyse, and edit any `.csv` as a **table**, **card gallery**, **Kanban 
 
 Requires Obsidian **1.8.7** or later. Works seamlessly on **desktop and mobile**. Adapts automatically to your Obsidian theme and accent colour, and switches automatically between **English** and **Chinese** (`getLanguage()`).
 
+![Table view with pills, tags, progress bars and the row detail panel](docs/images/table.png)
+
+| Kanban board | Chart | Embedded in a note |
+| --- | --- | --- |
+| ![Kanban board grouped by status](docs/images/board.png) | ![Bar chart of budget by owner](docs/images/chart.png) | ![A CSV embedded in a Markdown note](docs/images/embed.png) |
+
 ---
 
 ## Why CSV Deck?
@@ -40,7 +46,7 @@ Enable **CSV Deck** under **Settings → Community plugins** and open any `.csv`
 
 ### Airtable / NocoDB-style views
 - **Table, Gallery, Kanban Board & Chart views (`Alt+1` / `Alt+2` / `Alt+3` / `Alt+4`).**
-  - **Table:** Virtualised horizontal-first spreadsheet grid built for large CSVs, with pinned columns, column drag-and-drop reordering, auto-fit widths, multi-line row densities, grouping, checkboxes, and range selection stats.
+  - **Table:** Spreadsheet grid virtualised by row and by column, built for long and wide CSVs, with pinned columns, column drag-and-drop reordering, auto-fit widths, multi-line row densities, grouping, checkboxes, and range selection stats.
   - **Gallery:** Responsive card grid with automatic cover image previews, collapsible groups, and conditional row accent stripes.
   - **Kanban Board:** Group rows into horizontal swimlanes by any column, drag cards across lanes (or press `Shift+←/→`) to write directly to the CSV with undo support, add cards directly inside a lane, and expand long lanes on demand.
   - **Interactive Charts (Obsidian Pele / Mermaid):** Group visible rows by any column (including multi-select tag splitting), aggregate by **Count**, **Sum**, **Average**, **Min**, or **Max**, switch between **Bar**, **Line**, and **Pie** charts rendered natively via Obsidian's built-in Pele/Mermaid engine (`loadMermaid()`), **Copy as Mermaid** straight into any Markdown note, and click any group in the breakdown list below to drill down and filter the table instantly.
@@ -49,7 +55,7 @@ Enable **CSV Deck** under **Settings → Community plugins** and open any `.csv`
 - **Row detail card inspector (`Alt+I`).** Inspect and edit every column in a clean property sheet — docked beside the table on desktop (expandable to a centre card) and presented as a unified iOS-style bottom sheet with left/right swipe navigation on mobile. Pure URLs render as 1-tap link cards; image URLs and `![[image.png]]` show clickable thumbnails; empty fields tuck neatly behind a collapsible disclosure.
 
 ### Native Obsidian integration
-- **Rich `![[file.csv]]` live embeds.** Embed any `.csv` in a Markdown note to render a live-updating table card that inherits your saved filters, sort, hidden columns, derived columns, rich field formats, and conditional rules — with clickable header sorting, 1-click **Copy as Markdown**, and **Open in CSV Deck**.
+- **Rich `![[file.csv]]` live embeds.** Embed any `.csv` in a Markdown note, in Live Preview or Reading view, to render a live-updating table card that inherits your saved filters, sort, hidden columns, derived columns, rich field formats, and conditional rules — with clickable header sorting, 1-click **Copy as Markdown**, and **Open in CSV Deck**.
 - **Row → Markdown note.** Turn any row into a native `.md` note with YAML Frontmatter properties (numbers, booleans, dates, multi-select arrays, and `source: "[[file.csv]]"`) plus optional `[[link]]` write-back straight from the row context menu or row detail card.
 - **`[[Wikilink]]` highlighting, Page Preview & live `[[` autocomplete.** Inline `[[notes]]` highlight inside cells, support native Obsidian **Page Preview** on hover and `Mod+click` open, and trigger live Vault note autocomplete as soon as you type `[[`.
 - **Drag notes from File Explorer.** Drop any `.md` file from File Explorer directly onto a table cell to insert `[[Note]]`.

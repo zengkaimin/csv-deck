@@ -4,6 +4,7 @@ import { parseBoolean } from '../csv/types.ts';
 import type { FieldFormat } from './richFields.ts';
 import type { Column, TableModel } from './viewModel.ts';
 import { CELL_ERROR } from './viewModel.ts';
+import { columnLabel } from '../i18n.ts';
 
 /**
  * Pure data helpers for the row card inspector.
@@ -100,7 +101,7 @@ export function buildRowCard(
 		const base: RowCardField = {
 			columnIndex: column.index,
 			key: column.key,
-			name: column.name || `Column ${column.index + 1}`,
+			name: columnLabel(column),
 			unnamed: column.name === '',
 			type: column.type,
 			value,

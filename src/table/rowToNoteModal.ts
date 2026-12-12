@@ -1,7 +1,7 @@
 import type { App } from 'obsidian';
 import { Modal, Notice, Setting, normalizePath } from 'obsidian';
 
-import { formatCreatedNoteNotice, t } from '../i18n.ts';
+import { columnLabel, formatCreateFailedNotice, formatCreatedNoteNotice, t } from '../i18n.ts';
 import type { FieldFormat } from './richFields.ts';
 import { buildNoteFromRow, sanitizeFileName } from './rowToNoteModel.ts';
 import type { Column, TableModel } from './viewModel.ts';
@@ -75,7 +75,7 @@ class RowToNoteModal extends Modal {
 			new Setting(this.contentEl).setName(t('createNoteLinkBack')).addDropdown((dd) => {
 				dd.addOption('none', t('createNoteNoLinkBack'));
 				for (const col of editableCols) {
-					dd.addOption(String(col.index), col.name || `Column ${col.index + 1}`);
+					dd.addOption(String(col.index), columnLabel(col));
 				}
 				dd.setValue('none');
 				dd.onChange((val) => {
@@ -98,6 +98,15 @@ class RowToNoteModal extends Modal {
 	}
 
 	private async createNote(): Promise<void> {
+		try {
+			await this.writeNote();
+		} catch (error) {
+			console.error('[csv-deck] could not create a note from the row', error);
+			new Notice(formatCreateFailedNotice(error instanceof Error ? error.message : String(error)));
+		}
+	}
+
+	private async writeNote(): Promise<void> {
 		const baseTitle = sanitizeFileName(this.noteTitle, `Row ${this.options.rowIndex}`);
 		const folder = this.folderPath.replace(/^\/+|\/+$/g, '');
 		if (folder) {

@@ -431,6 +431,45 @@ const MESSAGES = {
 	shortcutsCards: { en: 'Gallery & Board', zh: '画廊与看板' },
 	clickToCopyStat: { en: 'Click to copy selection stats', zh: '点击复制选区统计' },
 	copiedStatNotice: { en: 'Copied stats to clipboard.', zh: '已复制统计结果。' },
+
+	// Command palette
+	cmdNewCsv: { en: 'Create new CSV file', zh: '新建 CSV 文件' },
+	cmdTableToCsv: { en: 'Convert Markdown table to a CSV file', zh: '将 Markdown 表格转换为 CSV 文件' },
+	cmdAddRow: { en: 'Add a new row', zh: '新增一行' },
+	cmdSearch: { en: 'Search in current CSV', zh: '在当前 CSV 中搜索' },
+	cmdFindReplace: { en: 'Find and replace', zh: '查找与替换' },
+	cmdRemoveDuplicates: { en: 'Remove duplicate rows', zh: '删除重复行' },
+	cmdShortcuts: { en: 'Show keyboard shortcuts', zh: '显示快捷键速查' },
+	cmdFillDown: { en: 'Fill down', zh: '向下填充' },
+	cmdJumpRow: { en: 'Jump to row', zh: '跳转到行' },
+	cmdJumpColumn: { en: 'Jump to column', zh: '跳转到列' },
+	cmdExportFiltered: { en: 'Export filtered rows to new CSV', zh: '将筛选结果导出为新 CSV' },
+	cmdCopyFilteredMarkdown: { en: 'Copy filtered rows as Markdown', zh: '将筛选结果复制为 Markdown' },
+	cmdTableView: { en: 'Switch to table view', zh: '切换到表格视图' },
+	cmdGalleryView: { en: 'Switch to gallery view', zh: '切换到画廊视图' },
+	cmdBoardView: { en: 'Switch to board view', zh: '切换到看板视图' },
+	cmdChartView: { en: 'Switch to chart view', zh: '切换到图表视图' },
+	cmdConditional: { en: 'Conditional highlighting', zh: '条件高亮' },
+	cmdToggleGallery: { en: 'Toggle between table and gallery view', zh: '在表格与画廊视图间切换' },
+	cmdToggleInspector: { en: 'Toggle row details panel', zh: '打开或收起行详情面板' },
+	cmdClearFilters: { en: 'Clear all filters', zh: '清除全部筛选' },
+	cmdCopyMarkdown: { en: 'Copy as Markdown table', zh: '复制为 Markdown 表格' },
+	cmdToggleSource: { en: 'Toggle between the table and the plain text', zh: '在表格与纯文本间切换' },
+
+	// Things that did not work, said out loud
+	editingOffNotice: { en: 'Editing is off for this file.', zh: '此文件处于只读保护状态，无法编辑。' },
+	editingOffCutNotice: {
+		en: 'Editing is off for this file, so the cells were copied but not cleared.',
+		zh: '此文件处于只读保护状态，单元格已复制但未清空。',
+	},
+	saveDataFailedNotice: {
+		en: 'CSV Deck could not save its view settings. Your CSV files are not affected.',
+		zh: 'CSV Deck 无法保存视图设置，CSV 文件本身不受影响。',
+	},
+	csvUnclosedQuote: {
+		en: 'A quoted field is never closed — everything after it is read as one cell.',
+		zh: '有一个带引号的字段没有闭合，其后的内容全部被读成了一个单元格。',
+	},
 } as const;
 
 export type MessageKey = keyof typeof MESSAGES;
@@ -712,3 +751,96 @@ export function summaryShortLabel(kind: string, override?: string | null): strin
 			return '';
 	}
 }
+
+/** The name a column goes by: its header, or its position when the header is blank. */
+export function columnLabel(column: { name: string; index: number }, override?: string | null): string {
+	if (column.name) return column.name;
+	return detectLocale(override) === 'zh' ? `第 ${column.index + 1} 列` : `Column ${column.index + 1}`;
+}
+
+/** The tooltip on a link in a cell, where a plain click selects and only a modified one opens. */
+export function linkHint(isMac: boolean, override?: string | null): string {
+	const key = isMac ? 'Cmd' : 'Ctrl';
+	return detectLocale(override) === 'zh' ? `按住 ${key} 点击打开` : `${key}-click to open`;
+}
+
+/** Where in the file a parse warning is about. Both numbers are zero-based. */
+export function formatWarningWhere(row: number, field: number | null, override?: string | null): string {
+	if (detectLocale(override) === 'zh') {
+		return field === null ? `第 ${row + 1} 行` : `第 ${row + 1} 行第 ${field + 1} 个字段`;
+	}
+	return field === null ? `Row ${row + 1}` : `Row ${row + 1}, field ${field + 1}`;
+}
+
+export function formatPasteClippedNotice(cutRows: number, cutColumns: number, override?: string | null): string {
+	if (detectLocale(override) === 'zh') {
+		const left: string[] = [];
+		if (cutRows > 0) left.push(`${cutRows} 行`);
+		if (cutColumns > 0) left.push(`${cutColumns} 列`);
+		return `已粘贴到表格边缘，超出的 ${left.join('和 ')}未粘贴。`;
+	}
+	const left: string[] = [];
+	if (cutRows > 0) left.push(cutRows === 1 ? '1 row' : `${cutRows} rows`);
+	if (cutColumns > 0) left.push(cutColumns === 1 ? '1 column' : `${cutColumns} columns`);
+	return `Pasted up to the edge of the table: ${left.join(' and ')} left out.`;
+}
+
+export function formatPasteSkippedNotice(skipped: number, override?: string | null): string {
+	if (detectLocale(override) === 'zh') return `已跳过计算列上的 ${skipped} 个单元格。`;
+	return `Skipped ${skipped === 1 ? '1 cell' : `${skipped} cells`} on computed columns.`;
+}
+
+export function formatCreateFailedNotice(reason: string, override?: string | null): string {
+	if (detectLocale(override) === 'zh') return `创建文件失败：${reason}`;
+	return `Could not create the file: ${reason}`;
+}
+
+function pick(en: string, zh: string): string {
+	return detectLocale() === 'zh' ? zh : en;
+}
+
+/**
+ * What a formula says when it cannot be read, or cannot be worked out for a
+ * row. Kept here rather than beside the parser so that the wording has one
+ * home in both languages.
+ */
+export const formulaText = {
+	unclosedBracket: () => pick('A column reference is missing its closing “]”.', '列引用缺少结尾的“]”。'),
+	unknownCharacter: (char: string) => pick(`I do not know what to do with “${char}”.`, `无法识别“${char}”。`),
+	unclosedQuote: () => pick('A piece of text is missing its closing quote.', '文本缺少结尾的引号。'),
+	leftover: (rest: string) =>
+		pick(`There is something left over after the end of the formula: “${rest}”.`, `公式末尾有多余的内容：“${rest}”。`),
+	stopsEarly: () => pick('The formula stops before it says anything.', '公式在这里中断了，后面缺少内容。'),
+	emptyReference: () => pick('An empty “[]” names no column.', '空的“[]”没有指定任何列。'),
+	notAFunction: (name: string) =>
+		pick(
+			`“${name}” is not a function. A column goes in brackets: [${name}].`,
+			`“${name}”不是函数。引用列请加方括号：[${name}]。`,
+		),
+	unclosedParen: () => pick('A “(” is never closed.', '有一个“(”没有闭合。'),
+	cannotStartValue: (token: string) => pick(`“${token}” cannot start a value.`, `“${token}”不能作为值的开头。`),
+	argumentSeparator: () =>
+		pick(
+			'A function’s arguments need a “,” between them, and a “)” at the end.',
+			'函数的参数之间要用“,”分隔，并以“)”结尾。',
+		),
+	empty: () => pick('A derived column needs a formula.', '计算列需要填写公式。'),
+	divideByZero: () => pick('Dividing by zero.', '除数为零。'),
+	remainderByZero: () => pick('Taking a remainder by zero.', '取余的除数为零。'),
+	notANumber: (value: string) => pick(`“${value}” is not a number.`, `“${value}”不是数字。`),
+	needsDate: (name: string, value: string) =>
+		pick(`${name} needs a date, and “${value}” is not one.`, `${name} 需要日期，而“${value}”不是日期。`),
+	unknownFunction: (name: string) => pick(`There is no function called “${name}”.`, `没有名为“${name}”的函数。`),
+	wrongArgumentCount: (signature: string, count: number) =>
+		pick(
+			`${signature} does not take ${count} argument${count === 1 ? '' : 's'}.`,
+			`${signature} 不接受 ${count} 个参数。`,
+		),
+	ifNeedsTest: () =>
+		pick('if(test, then, else) needs a test and a value.', 'if(test, then, else) 需要一个条件和一个值。'),
+	unknownColumn: (name: string) => pick(`There is no column called “${name}”.`, `没有名为“${name}”的列。`),
+	dependencyFailed: (name: string) => pick(`“${name}” could not be worked out.`, `“${name}”无法计算。`),
+	selfReference: (name: string) => pick(`“${name}” is computed from itself.`, `“${name}”引用了自身。`),
+	unreadable: () => pick('That formula cannot be read.', '无法解析该公式。'),
+	failed: () => pick('That formula could not be worked out.', '该公式无法计算。'),
+};
