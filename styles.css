@@ -127,8 +127,8 @@
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	flex: 0 1 254px;
-	min-width: 170px;
+	flex: 0 1 360px;
+	min-width: min(260px, 100%);
 }
 
 .csv-deck-toolbar-strip {
@@ -171,14 +171,14 @@
 	position: relative;
 	display: flex;
 	align-items: center;
+	gap: 6px;
 	flex: 1 1 auto;
 	min-width: 0;
 }
 
 .csv-deck-search-native {
-	flex: 1 1 auto;
+	flex: 1 1 0;
 	min-width: 0;
-	width: 100%;
 	margin: 0;
 }
 
@@ -207,20 +207,25 @@
 }
 
 .csv-deck-search-count {
-	position: absolute;
-	right: 28px;
-	padding: 1px 6px;
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
+	height: 22px;
+	padding: 0 7px;
+	border: 1px solid var(--csv-deck-border);
 	border-radius: 999px;
-	background-color: var(--background-secondary);
+	background-color: var(--csv-deck-surface-subtle);
 	color: var(--text-muted);
 	font-size: 11px;
 	font-variant-numeric: tabular-nums;
-	line-height: 1.4;
-	pointer-events: none;
-	z-index: 1;
+	line-height: 1;
+	white-space: nowrap;
+	user-select: none;
 }
 
 .csv-deck-search-count.is-zero {
+	border-color: color-mix(in srgb, var(--text-error) 35%, transparent);
+	background-color: color-mix(in srgb, var(--text-error) 10%, transparent);
 	color: var(--text-error);
 }
 
@@ -3587,10 +3592,6 @@ mark.csv-deck-match {
 .is-mobile .csv-deck-search-native input.csv-deck-search {
 	height: 34px;
 	font-size: var(--font-ui-medium);
-}
-
-.is-mobile .csv-deck-search-count {
-	right: 30px;
 }
 
 /* View tools strip stays collapsed until toggled, then unfolds as one smooth horizontal bar. */
