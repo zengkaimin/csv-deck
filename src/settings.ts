@@ -8,6 +8,9 @@ import type CsvDeckPlugin from './main.ts';
 /** The widest default the slider offers. A column can still be dragged wider than this. */
 const MAX_DEFAULT_COLUMN_WIDTH = 400;
 
+/** Where the support button sends people. Keep in sync with manifest.json's fundingUrl. */
+const SUPPORT_URL = 'https://buymeacoffee.com/zengkaimin';
+
 export class CsvDeckSettingTab extends PluginSettingTab {
 	private readonly plugin: CsvDeckPlugin;
 
@@ -84,6 +87,15 @@ export class CsvDeckSettingTab extends PluginSettingTab {
 						await this.plugin.forgetAllViewState();
 						this.display();
 					}),
+			);
+
+		new Setting(containerEl)
+			.setName(t('settingSupportName'))
+			.setDesc(t('settingSupportDesc'))
+			.addButton((button) =>
+				button.setButtonText(t('settingSupportBtn')).onClick(() => {
+					window.open(SUPPORT_URL, '_blank', 'noopener');
+				}),
 			);
 
 		const note = containerEl.createEl('p', { cls: 'setting-item-description csv-deck-settings-note' });

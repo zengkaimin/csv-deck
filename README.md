@@ -129,6 +129,12 @@ CSV Deck runs **100% locally and offline**:
 
 ---
 
+## Support
+
+CSV Deck is free and maintained in my spare time. If it saves you some work, you can [buy me a coffee ☕](https://buymeacoffee.com/zengkaimin) — completely optional.
+
+---
+
 ## Documentation & development
 
 - CSV format & round-trip guarantees: [docs/csv-format.md](docs/csv-format.md)

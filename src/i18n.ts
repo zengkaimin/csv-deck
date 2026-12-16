@@ -318,6 +318,12 @@ const MESSAGES = {
 		zh: '清除所有文件的排序、固定列、列宽和列类型记忆；列筛选、汇总与计算公式列会被保留。',
 	},
 	settingResetBtn: { en: 'Reset', zh: '重置' },
+	settingSupportName: { en: 'Support development', zh: '支持开发' },
+	settingSupportDesc: {
+		en: 'CSV Deck is free and maintained in spare time. If it saves you some work, you can buy me a coffee — completely optional.',
+		zh: 'CSV Deck 免费且利用业余时间维护。如果它帮到了你，可以请我喝杯咖啡，完全自愿。',
+	},
+	settingSupportBtn: { en: 'Buy me a coffee', zh: '请我喝杯咖啡' },
 
 	// Chart view
 	chartView: { en: 'Chart view', zh: '统计视图' },
