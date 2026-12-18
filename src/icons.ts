@@ -10,6 +10,7 @@ import { addIcon } from 'obsidian';
  */
 
 export const ICONS = {
+	brand: 'csv-deck-i-brand',
 	table: 'csv-deck-i-table',
 	gallery: 'csv-deck-i-gallery',
 	board: 'csv-deck-i-board',
@@ -75,6 +76,9 @@ const S = 'fill="none" stroke="currentColor" stroke-width="7.6" stroke-linecap="
 const D = 'class="cd-duo" fill="currentColor" fill-opacity="0.18" stroke="none"';
 
 const SVG_LIBRARY: Record<CsvDeckIcon, string> = {
+	// Open Comma, with a wider opening for small tabs and note embeds.
+	[ICONS.brand]: '<path fill="currentColor" stroke="none" d="M8 17Q8 8 17 8H48C75 8 92 24 92 50S75 92 48 92H41C60 77 68 60 68 43C68 32 60 25 49 25H38Q28 25 28 35V49Q28 59 38 59H48C43 72 34 83 22 92H17Q8 92 8 83Z"/>',
+
 	// Views
 	[ICONS.table]: `<rect ${D} x="13" y="16" width="74" height="21" rx="8"/><g ${S}><rect x="13" y="16" width="74" height="68" rx="12"/><line x1="13" y1="37" x2="87" y2="37"/><line x1="13" y1="60" x2="87" y2="60"/><line x1="40" y1="37" x2="40" y2="84"/></g>`,
 	[ICONS.gallery]: `<rect ${D} x="13" y="13" width="31" height="31" rx="8"/><rect ${D} x="56" y="56" width="31" height="31" rx="8"/><g ${S}><rect x="13" y="13" width="31" height="31" rx="8"/><rect x="56" y="13" width="31" height="31" rx="8"/><rect x="13" y="56" width="31" height="31" rx="8"/><rect x="56" y="56" width="31" height="31" rx="8"/></g>`,

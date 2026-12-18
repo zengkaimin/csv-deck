@@ -84,7 +84,7 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 	}
 
 	override getIcon(): string {
-		return ICONS.table;
+		return ICONS.brand;
 	}
 
 	override getDisplayText(): string {

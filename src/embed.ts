@@ -239,7 +239,7 @@ class CsvEmbedChild extends MarkdownRenderChild {
 		const head = card.createDiv({ cls: 'csv-deck-embed-head' });
 		const titleWrap = head.createDiv({ cls: 'csv-deck-embed-title-wrap' });
 		const iconEl = titleWrap.createSpan({ cls: 'csv-deck-embed-icon' });
-		setIcon(iconEl, ICONS.table);
+		setIcon(iconEl, ICONS.brand);
 		titleWrap.createSpan({ cls: 'csv-deck-embed-title', text: this.file.basename });
 		const rowMeta = filtered
 			? `${model.visible.length}/${model.total}`

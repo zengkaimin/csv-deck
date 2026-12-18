@@ -1,6 +1,13 @@
-# CSV Deck
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo/csv-deck-horizontal-dark.svg">
+    <img src="docs/brand/logo/csv-deck-horizontal.svg" alt="CSV Deck" width="320">
+  </picture>
+</h1>
 
 An **Airtable & NocoDB-style, local-first database workspace** for plain `.csv` files in Obsidian — with **zero vendor lock-in** and **100% native CSV portability**.
+
+[![Buy Me a Coffee](docs/images/buy-me-a-coffee.svg)](https://buymeacoffee.com/zengkaimin)
 
 Browse, analyse, and edit any `.csv` as a **table**, **card gallery**, **Kanban board**, **interactive Pele/Mermaid chart**, or **swipeable row detail sheet** — while keeping your underlying `.csv` completely standard so you can open, script, share, or migrate it freely with Excel, Numbers, Google Sheets, Python/Pandas, Git, or any other tool at any time.
 
@@ -131,7 +138,7 @@ CSV Deck runs **100% locally and offline**:
 
 ## Support
 
-CSV Deck is free and maintained in my spare time. If it saves you some work, you can [buy me a coffee ☕](https://buymeacoffee.com/zengkaimin) — completely optional.
+I maintain CSV Deck in my spare time. If it saves you time, you can support development on [Buy Me a Coffee](https://buymeacoffee.com/zengkaimin).
 
 ---
 
