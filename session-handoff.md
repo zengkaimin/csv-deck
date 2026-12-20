@@ -62,6 +62,7 @@
 - 已核（2026-12-08）：1.3.0 Release 非 Draft/非 Pre-release；附件 main.js / manifest.json / styles.css 与仓库 HEAD 的 sha256 完全一致；仓库 main 干净且与 origin 同步；LICENSE 0BSD、README 存在；id 未出现在 community-plugins.json 及 removed 列表。
 
 ## 最近更新
+- 2026-12-20：1.4.3 已发布。提交 `a18da08` 与 tag `1.4.3` 已推送，GitHub Release workflow `50587953989` 成功，公开 Release 含 `main.js`、`manifest.json`、`styles.css`。Ribbon 快速浏览功能已随版本发布；Obsidian 实例内点击验收仍待进行。
 - 2026-12-20：新增 CSV Deck 左侧 Ribbon 快速浏览入口。当前 CSV 直接打开，其他场景可按路径搜索并打开 CSV；中英文提示已补齐。`npm run build`、`npm test`（376 项）和 `npm run lint` 通过，Lint 保持 5 个既有警告。Obsidian 实例内点击验证尚未做，品牌草稿未改动。
 - 2026-12-18：1.4.2 正式发布，main 与 tag 指向 9c2d5f5，Actions 50258097920 成功。发布 Open Comma 标志、README 赞助按钮、.github/FUNDING.yml；已开启仓库 Sponsorships 并核对公开页、发布说明和赞助链接。376 项测试通过，Lint 5 个既有警告，三个 Release 附件和公开品牌包的 SHA-256 均与本地一致。设计草稿留在本地。移动端真机待验证。
 - 2026-12-18：用户确定第二轮 A「逗号 D」。正式母版在 `docs/brand/logo/`，`docs/brand/csv-deck-brand-kit.zip` 内含矢量、位图、印刷、网页、展示图和中文规范共 64 个文件。README 按深浅背景选择横版，`src/icons.ts` 的 `ICONS.brand` 用于 `src/view.ts` 文件标签页和 `src/embed.ts` 嵌入标题。构建和 376 项测试通过，Lint 0 错误、5 个既有警告。隔离 Obsidian 1.12.7 实测浅色和深色，测试实例已关闭，9333 已释放。未做移动端真机、实物印刷或 GitHub 线上验证。后续如发版，可用 `docs/brand/csv-deck-social.png` 作社交预览图。
