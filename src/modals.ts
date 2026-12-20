@@ -1,8 +1,32 @@
-import type { App } from 'obsidian';
-import { Modal, Setting } from 'obsidian';
+import type { App, TFile } from 'obsidian';
+import { FuzzySuggestModal, Modal, Setting } from 'obsidian';
 
 import { t } from './i18n.ts';
 import { FUNCTIONS, formulaError } from './table/formula.ts';
+
+/** A small, searchable list of CSV files used by the Ribbon browse action. */
+export class CsvFileSuggestModal extends FuzzySuggestModal<TFile> {
+	private readonly files: readonly TFile[];
+	private readonly onChoose: (file: TFile) => void;
+
+	constructor(app: App, files: readonly TFile[], onChoose: (file: TFile) => void) {
+		super(app);
+		this.files = files;
+		this.onChoose = onChoose;
+	}
+
+	getItems(): TFile[] {
+		return [...this.files];
+	}
+
+	getItemText(file: TFile): string {
+		return file.path;
+	}
+
+	onChooseItem(file: TFile, _evt: MouseEvent | KeyboardEvent): void {
+		this.onChoose(file);
+	}
+}
 
 /**
  * The dialogs a table needs: "are you sure" before something irreversible,

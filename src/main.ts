@@ -4,6 +4,7 @@ import { copyCsvFileAsMarkdown, createNewCsvFile, hasTableAtCursor, tableToCsvFi
 import { csvEmbedEditorExtension, registerCsvEmbedPostProcessor } from './embed.ts';
 import { setAppLanguage, t } from './i18n.ts';
 import { ICONS, registerIcons } from './icons.ts';
+import { CsvFileSuggestModal } from './modals.ts';
 import { CsvDeckSettingTab } from './settings.ts';
 import type { CsvDeckSettings, StoredViewState } from './state.ts';
 import {
@@ -60,6 +61,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 		// One plugin per extension: whichever registers `csv` wins, and CSV Lite,
 		// CSV Editor and csvzall all want the same one.
 		this.registerExtensions(['csv'], CSV_DECK_VIEW);
+		this.addRibbonIcon(ICONS.brand, t('browseCsvData'), () => this.openCsvBrowser());
 		this.registerHoverLinkSource(CSV_DECK_VIEW, { display: 'CSV Deck', defaultMod: true });
 		registerCsvEmbedPostProcessor(
 			this.app,
@@ -89,6 +91,30 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 		this.addCommands();
 		this.registerFileMenu();
 		this.followFiles();
+	}
+
+	/** Opens the current CSV immediately, or lets the user search all vault CSVs. */
+	private openCsvBrowser(): void {
+		const active = this.app.workspace.getActiveFile();
+		if (active instanceof TFile && active.extension === 'csv') {
+			void this.app.workspace.getLeaf(false).openFile(active);
+			return;
+		}
+
+		const files = this.app.vault
+			.getFiles()
+			.filter((file) => file.extension === 'csv')
+			.sort((a, b) => a.path.localeCompare(b.path));
+		if (files.length === 0) {
+			new Notice(t('noCsvFiles'));
+			return;
+		}
+
+		const modal = new CsvFileSuggestModal(this.app, files, (file) => {
+			void this.app.workspace.getLeaf(false).openFile(file);
+		});
+		modal.setPlaceholder(t('browseCsvPlaceholder'));
+		modal.open();
 	}
 
 	/**

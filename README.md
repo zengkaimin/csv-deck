@@ -43,7 +43,7 @@ npm run build
 npm run install-to-vault -- "/path/to/your/vault"
 ```
 
-Enable **CSV Deck** under **Settings → Community plugins** and open any `.csv` file.
+Enable **CSV Deck** under **Settings → Community plugins** and open any `.csv` file. You can also click the CSV Deck icon in Obsidian's left ribbon to search and open a CSV quickly.
 
 > **One plugin per extension.** Obsidian assigns `.csv` to one plugin at a time. Disable any other CSV plugin before enabling CSV Deck.
 

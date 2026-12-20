@@ -14,6 +14,9 @@
 - **工程**：删 5 个未用 CSS 类；release workflow 的 action 升 v6；`obsidian` 依赖由 `latest` 改 `^1.13.1`；新增 devDependencies `@codemirror/state` 6.5.0、`@codemirror/view` 6.38.6（实时预览扩展用，版本与 obsidian 的 peer 一致）；过期注释与文档更正。
 - **README**：加 4 张截图（`docs/images/`），更正嵌入与表格虚拟化的描述。
 
+## 本次变更
+- **Ribbon 快速浏览**：注册 CSV Deck 左侧 Ribbon 图标。点击时若当前文件是 CSV 会直接回到 CSV Deck，否则打开可搜索的 CSV 文件选择器；没有 CSV 时显示中英文提示。选择器沿用现有 CSV 视图入口，不改变 CSV 内容。
+
 ## 验证
 - `npm run lint`（0 错误，5 个有意保留的警告）、`npm test`（376 个，中文与 `LC_ALL=en_US.UTF-8` 两种 locale）、`npm run build` 均通过。
 - 隔离 Obsidian 实例（CDP 驱动）实测，Obsidian 1.12.7 与 1.15.1 各跑一遍：外部改动保留状态、popout 弹层关闭、实时预览/阅读模式/嵌套嵌入、失败提示、宽表列虚拟化（对齐、键盘走到未绘制的列、编辑、拖选、固定列、分组、列宽拖拽）。中文文案只在 1.12.7 下核对过。
@@ -59,5 +62,11 @@
 - 已核（2026-12-08）：1.3.0 Release 非 Draft/非 Pre-release；附件 main.js / manifest.json / styles.css 与仓库 HEAD 的 sha256 完全一致；仓库 main 干净且与 origin 同步；LICENSE 0BSD、README 存在；id 未出现在 community-plugins.json 及 removed 列表。
 
 ## 最近更新
+- 2026-12-20：新增 CSV Deck 左侧 Ribbon 快速浏览入口。当前 CSV 直接打开，其他场景可按路径搜索并打开 CSV；中英文提示已补齐。`npm run build`、`npm test`（376 项）和 `npm run lint` 通过，Lint 保持 5 个既有警告。Obsidian 实例内点击验证尚未做，品牌草稿未改动。
+- 2026-12-18：1.4.2 正式发布，main 与 tag 指向 9c2d5f5，Actions 50258097920 成功。发布 Open Comma 标志、README 赞助按钮、.github/FUNDING.yml；已开启仓库 Sponsorships 并核对公开页、发布说明和赞助链接。376 项测试通过，Lint 5 个既有警告，三个 Release 附件和公开品牌包的 SHA-256 均与本地一致。设计草稿留在本地。移动端真机待验证。
+- 2026-12-18：用户确定第二轮 A「逗号 D」。正式母版在 `docs/brand/logo/`，`docs/brand/csv-deck-brand-kit.zip` 内含矢量、位图、印刷、网页、展示图和中文规范共 64 个文件。README 按深浅背景选择横版，`src/icons.ts` 的 `ICONS.brand` 用于 `src/view.ts` 文件标签页和 `src/embed.ts` 嵌入标题。构建和 376 项测试通过，Lint 0 错误、5 个既有警告。隔离 Obsidian 1.12.7 实测浅色和深色，测试实例已关闭，9333 已释放。未做移动端真机、实物印刷或 GitHub 线上验证。后续如发版，可用 `docs/brand/csv-deck-social.png` 作社交预览图。
+- 2026-12-18：第二轮标志提案在 `docs/brand/concepts-02/`。推荐 A「逗号 D」，另有 B「扇页」、C「括号」。字标为手绘路径。6 个 SVG 通过结构检查，已检查单色与反白渲染，图形覆盖 16–64 px。待用户选定方向并确认制作套件，尚未在 Obsidian 内实装验证。
+- 2026-12-16：新增 `docs/brand/concepts/` 标志提案，包括叠页 D、逗号、换视图三案的图形与字标组合 SVG，以及对比 PNG。推荐叠页 D。已检查矢量文件、16/20/32/64 px 渲染和反白样张。待用户选定方向后再制作正式资产，Obsidian 实际界面待验证。
+- 2026-12-16：1.4.1 已发布（commit e92a08d，手动 `gh release create`）。新增 Buy Me a Coffee：manifest `fundingUrl`（对象形式 {"Buy Me a Coffee": url}）、设置页 Support development 按钮（`SUPPORT_URL` 与 manifest 同步）、README `## Support` 段。测试 376 通过、build/lint 通过；Release 三件套与本地 sha256 一致，tag 非 Draft/非 Pre-release。待办仍是用户登录 community.obsidian.md 提交上架。
 - 2026-12-12 by Pi：版本升到 1.4.0 并提交打 tag（本地，未 push）。提交前复跑 `npm run lint`（0 错误 / 5 个已知警告）、`npm test`（376 通过）、`npm run build`（通过）。
 - 2026-12-12 by Droid：按审计报告完成打磨并实测；测试实例已关闭，临时文件已清理。

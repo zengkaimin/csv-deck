@@ -42,6 +42,8 @@ describe('i18n', () => {
 		assert.equal(t('filterTitle', 'zh'), '筛选条件');
 		assert.equal(t('newRowTitle', 'en'), 'New row');
 		assert.equal(t('newRowTitle', 'zh'), '新增记录');
+		assert.equal(t('browseCsvData', 'en'), 'Browse CSV data');
+		assert.equal(t('browseCsvData', 'zh'), '浏览 CSV 数据');
 	});
 
 	test('formats dynamic counts with proper English plurals and Chinese labels', () => {

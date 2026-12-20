@@ -148,6 +148,9 @@ const MESSAGES = {
 	delimPipe: { en: 'pipe separated', zh: '竖线分隔' },
 
 	// Native menus & file actions
+	browseCsvData: { en: 'Browse CSV data', zh: '浏览 CSV 数据' },
+	browseCsvPlaceholder: { en: 'Search CSV files…', zh: '搜索 CSV 文件…' },
+	noCsvFiles: { en: 'No CSV files found in this vault.', zh: '当前库中没有找到 CSV 文件。' },
 	newCsvFile: { en: 'New CSV file', zh: '新建 CSV 表格' },
 	newCsvNameLabel: { en: 'File name', zh: '文件名' },
 	newCsvDefaultName: { en: 'Untitled', zh: '未命名表格' },
