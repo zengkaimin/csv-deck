@@ -149,7 +149,14 @@ const MESSAGES = {
 
 	// Native menus & file actions
 	browseCsvData: { en: 'Browse CSV data', zh: '浏览 CSV 数据' },
-	browseCsvPlaceholder: { en: 'Search CSV files…', zh: '搜索 CSV 文件…' },
+	browseCsvPlaceholder: { en: 'Search by name or path…', zh: '搜索 CSV 文件名或路径…' },
+	csvVaultRoot: { en: 'Vault root', zh: '仓库根目录' },
+	csvNoResults: {
+		en: 'No matching CSV files.\nTry part of a name or path.',
+		zh: '没有匹配的 CSV 文件\n试试更短的文件名或目录名。',
+	},
+	csvSelectFile: { en: 'Select', zh: '选择' },
+	csvOpenFile: { en: 'Open', zh: '打开' },
 	noCsvFiles: { en: 'No CSV files found in this vault.', zh: '当前库中没有找到 CSV 文件。' },
 	newCsvFile: { en: 'New CSV file', zh: '新建 CSV 表格' },
 	newCsvNameLabel: { en: 'File name', zh: '文件名' },
@@ -500,6 +507,14 @@ export function t(key: MessageKey, override?: string | null): string {
 export function formatMatchCount(count: number, override?: string | null): string {
 	if (detectLocale(override) === 'zh') return `${count} 条匹配`;
 	return count === 1 ? '1 match' : `${count} matches`;
+}
+
+export function formatCsvFileCount(count: number, limit: number, override?: string | null): string {
+	const zh = detectLocale(override) === 'zh';
+	if (count > limit) {
+		return zh ? `显示 ${limit} / ${count} 个 CSV 文件` : `Showing ${limit} of ${count} CSV files`;
+	}
+	return zh ? `${count} 个 CSV 文件` : count === 1 ? '1 CSV file' : `${count} CSV files`;
 }
 
 export function formatRowCount(count: number, override?: string | null): string {

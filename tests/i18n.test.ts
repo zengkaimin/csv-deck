@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 
 import {
 	detectLocale,
+	formatCsvFileCount,
 	formatEmptyFieldsToggle,
 	formatFieldsShown,
 	formatFilterCount,
@@ -80,6 +81,13 @@ describe('i18n', () => {
 
 		assert.equal(formatRowNumber(7, 'en'), 'Row 7');
 		assert.equal(formatRowNumber(7, 'zh'), '第 7 行');
+	});
+	test('reports the CSV picker result count and native display limit in both languages', () => {
+		assert.equal(formatCsvFileCount(0, 100, 'zh'), '0 个 CSV 文件');
+		assert.equal(formatCsvFileCount(1, 100, 'en'), '1 CSV file');
+		assert.equal(formatCsvFileCount(100, 100, 'en'), '100 CSV files');
+		assert.equal(formatCsvFileCount(108, 100, 'en'), 'Showing 100 of 108 CSV files');
+		assert.equal(formatCsvFileCount(108, 100, 'zh'), '显示 100 / 108 个 CSV 文件');
 	});
 	test('names a column by its header, or by its position when the header is blank', () => {
 		assert.equal(columnLabel({ name: 'Price', index: 2 }, 'zh'), 'Price');

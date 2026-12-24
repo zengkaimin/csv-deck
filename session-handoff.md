@@ -1,7 +1,7 @@
 # Session Handoff
 
 ## 当前目标
-- 按 2026-12-12 的全面审计报告逐项打磨插件（用户可感知问题 → 性能 → 文档/上架 → 工程质量）。代码与文档已改完，已作为 **1.4.0** 提交并打 tag（本地），等用户决定是否 `git push --follow-tags`（push 会触发 release workflow 发布 GitHub Release）。
+- 2026-12-24，1.4.4 包含 Ribbon 文件选择器、移动端布局和扁平表格图标更新。下一步是手机真机验收。
 
 ## 已完成（已随 1.4.0 提交）
 - **外部改动保留状态**：`view.ts setViewData` 重载同一文件时不再重置搜索词、活动格、详情面板。
@@ -15,14 +15,19 @@
 - **README**：加 4 张截图（`docs/images/`），更正嵌入与表格虚拟化的描述。
 
 ## 本次变更
-- **Ribbon 快速浏览**：注册 CSV Deck 左侧 Ribbon 图标。点击时若当前文件是 CSV 会直接回到 CSV Deck，否则打开可搜索的 CSV 文件选择器；没有 CSV 时显示中英文提示。选择器沿用现有 CSV 视图入口，不改变 CSV 内容。
+- **Ribbon 文件选择器**：保留原生模糊搜索和打开入口。文件名在上，目录在下，默认按文件名自然排序。搜索先排文件名精确、局部匹配，保留路径模糊匹配。原生列表截断前完成排序，计数显示展示上限与总数。
+- 选择器的 `ICONS.csvFile` 使用单色扁平表格。24px 图标内的表头和四个单元格间留 2px 空隙，默认青绿色，选中时跟随主题强调色。`ICONS.brand` 和 `ICONS.table` 的用途不变。
+- **交互**：桌面键盘提示、选中项辅助技术标记、清空后继续输入、移动端取消和横屏紧凑布局。保留原生搜索栏位置，适配软键盘与安全区。注意 Obsidian 会在按钮收到 Enter 前处理选中项，回归时应覆盖 Tab 到清空或取消后按 Enter。
 
 ## 验证
-- `npm run lint`（0 错误，5 个有意保留的警告）、`npm test`（376 个，中文与 `LC_ALL=en_US.UTF-8` 两种 locale）、`npm run build` 均通过。
+- 2026-12-24，`npm run lint` 0 错误、5 个既有警告，`npm test` 默认环境和 `LC_ALL=en_US.UTF-8` 各 382 项通过，`npm run build` 与 `git diff --check` 通过。
+- 1.4.4 在隔离的 Obsidian 1.16.2 测试库复测了选择器、四种视图切换与恢复、富字段、条件格式、图表筛选、导出和嵌入。可编辑副本另验打星、滑块、笔记补全、拖放和查找替换，重开后结果正确。其余 16 个 CSV 样本的 SHA-256 均未变化。
+- 隔离 Obsidian 1.12.7、1.16.2 验证 Ribbon、同名选择、文件名和目录高亮、键盘、清空与取消，中英文及深浅主题。1.16.2 另验空库提示。199 个 CSV 测试样本的 SHA-256 未变。手机横竖屏、平板、触控滑动、IME 与软键盘占位使用桌面 Chromium 模拟。
 - 隔离 Obsidian 实例（CDP 驱动）实测，Obsidian 1.12.7 与 1.15.1 各跑一遍：外部改动保留状态、popout 弹层关闭、实时预览/阅读模式/嵌套嵌入、失败提示、宽表列虚拟化（对齐、键盘走到未绘制的列、编辑、拖选、固定列、分组、列宽拖拽）。中文文案只在 1.12.7 下核对过。
 - 宽表 200 列 × 2000 行：纵向滚动帧中位 88ms → 12ms，`renderBody` 199ms → 17ms；横向滚动中位约 5–8ms，每跨 4 列重建一次窗口约 37ms。
 
 ## 未验证
+- [ ] CSV 选择器在 iOS / Android 真机上使用原生输入法、键盘与安全区的表现。
 - [ ] 移动端真机（列虚拟化、实时预览嵌入、popout 无关）。
 - [ ] 真实 IME 组字、真实触控板手感。
 - [ ] Obsidian 1.8.7（`minAppVersion`）下的实时预览扩展。
@@ -41,16 +46,17 @@
 - Obsidian 默认 F2 是"重命名文件"（既有问题）。
 
 ## 关键文件
+- 文件选择器在 `src/main.ts`、`src/modals.ts`、`src/csvFileSearch.ts`、`src/icons.ts`、`src/i18n.ts`、`styles.css`，回归在 `tests/csvFileSearch.test.ts` 和 `tests/i18n.test.ts`。
 - `src/view.ts`、`src/main.ts`、`src/embed.ts`、`src/table/grid.ts`、`src/csv/parse.ts`、`src/i18n.ts`、`src/commands.ts`、`src/clipboard.ts`、`src/table/dom.ts`
 - `docs/handoff.md`（红线、模块地图、避坑）、`docs/dev-workflow.md`、`README.md`、`docs/images/`
 
 ## 下一步（给下一个 agent）
-1. 用户审阅后提交；发版前按 `docs/handoff.md` 第 5 节在真实 vault 做冒烟。
+1. 在手机测试库从非 CSV 页面打开选择器，中文输入后横竖屏切换，检查键盘遮挡、滑动、清除、取消和同名文件点选。
 2. 高风险改动建议独立审查：`setViewData` 重载路径、`persist()` 失败重试、解析器 `readQuoted`、列虚拟化、实时预览扩展。
-3. 发布后核对 GitHub Release 的 `main.js` / `manifest.json` / `styles.css` 与仓库 tag 的 sha256 一致。
 3. 等用户答复 `.tsv` 与 `pruneMissingPaths`。
 
 ## 实测方法
+- 新旧版本复测用不同的临时用户目录。1.12.7 复用 1.16.2 的缓存会出现 IndexedDB 版本过高的警告。
 - 独立 `--user-data-dir` + 临时 vault + `--remote-debugging-port=9333`，加 `--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling`；用 Node 内置 WebSocket 直接写 CDP 脚本。插件改动后用 `app.plugins.disablePlugin/enablePlugin` 重载。
 - 隔离实例首次启动会自动把 asar 更新到最新版（本次是 1.15.1），重启后即运行新版，可顺便做新版本兼容验证。
 - 不要用 CDP `Page.reload`，窗口会被关掉；合成 Meta+A 会卡死渲染进程，需带 `commands:['selectAll']`。
@@ -62,6 +68,7 @@
 - 已核（2026-12-08）：1.3.0 Release 非 Draft/非 Pre-release；附件 main.js / manifest.json / styles.css 与仓库 HEAD 的 sha256 完全一致；仓库 main 干净且与 origin 同步；LICENSE 0BSD、README 存在；id 未出现在 community-plugins.json 及 removed 列表。
 
 ## 最近更新
+- 2026-12-24 · Codex · 1.4.4 更新了 Ribbon 文件选择器。已在 Obsidian 1.12.7 和 1.16.2 隔离实例确认深浅主题和同名文件选择，移动端使用触控模拟。
 - 2026-12-20：1.4.3 已发布。提交 `a18da08` 与 tag `1.4.3` 已推送，GitHub Release workflow `50587953989` 成功，公开 Release 含 `main.js`、`manifest.json`、`styles.css`。Ribbon 快速浏览功能已随版本发布；Obsidian 实例内点击验收仍待进行。
 - 2026-12-20：新增 CSV Deck 左侧 Ribbon 快速浏览入口。当前 CSV 直接打开，其他场景可按路径搜索并打开 CSV；中英文提示已补齐。`npm run build`、`npm test`（376 项）和 `npm run lint` 通过，Lint 保持 5 个既有警告。Obsidian 实例内点击验证尚未做，品牌草稿未改动。
 - 2026-12-18：1.4.2 正式发布，main 与 tag 指向 9c2d5f5，Actions 50258097920 成功。发布 Open Comma 标志、README 赞助按钮、.github/FUNDING.yml；已开启仓库 Sponsorships 并核对公开页、发布说明和赞助链接。376 项测试通过，Lint 5 个既有警告，三个 Release 附件和公开品牌包的 SHA-256 均与本地一致。设计草稿留在本地。移动端真机待验证。

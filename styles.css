@@ -3160,6 +3160,275 @@ mark.csv-deck-match {
 	color: var(--text-error);
 }
 
+/* ------------------------------------------------------- Ribbon CSV picker */
+
+.csv-deck-file-picker {
+	--csv-picker-muted: color-mix(in srgb, var(--text-muted) 85%, var(--text-normal));
+	--csv-picker-selected: color-mix(in srgb, var(--interactive-accent) 11%, transparent);
+}
+
+.csv-deck-file-picker .prompt-input-container {
+	flex-shrink: 0;
+	align-items: center;
+}
+
+.csv-deck-file-picker input.prompt-input[type="text"] {
+	min-height: 50px;
+	padding-block: 0;
+	padding-inline: 48px 54px;
+}
+
+.csv-deck-file-picker .prompt-input::placeholder {
+	color: var(--csv-picker-muted);
+}
+
+.csv-deck-file-search-icon,
+.csv-deck-file-icon {
+	display: flex;
+	flex: none;
+}
+
+.csv-deck-file-search-icon {
+	--icon-size: 20px;
+	position: absolute;
+	inset-inline-start: 18px;
+	color: var(--text-muted);
+	pointer-events: none;
+}
+
+.csv-deck-file-icon {
+	--icon-size: 24px;
+	--csv-file-ink: color-mix(in srgb, var(--color-green) 60%, var(--color-cyan));
+	color: color-mix(in srgb, var(--csv-file-ink) 38%, var(--text-muted));
+}
+
+.csv-deck-file-picker .search-input-clear-button {
+	inset-inline-end: 6px;
+	width: 44px;
+	height: 44px;
+}
+
+.csv-deck-file-picker .search-input-clear-button:focus-visible,
+.csv-deck-file-picker button.csv-deck-file-cancel:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: -3px;
+}
+
+.csv-deck-file-picker .prompt-results {
+	min-height: 0;
+	padding: 8px;
+	overscroll-behavior: contain;
+	scroll-padding-block: 8px;
+}
+
+.csv-deck-file-picker .csv-deck-file-option {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding-block: 7px;
+	padding-inline: 8px 10px;
+	min-height: 48px;
+	border-radius: var(--radius-m);
+}
+
+.csv-deck-file-picker .csv-deck-file-option.is-selected {
+	background-color: var(--csv-picker-selected);
+}
+
+.csv-deck-file-option.is-selected .csv-deck-file-icon,
+.csv-deck-file-picker .prompt-input-container:focus-within .csv-deck-file-search-icon {
+	color: var(--text-accent);
+}
+
+.csv-deck-file-picker .csv-deck-file-option:active,
+.csv-deck-file-picker .csv-deck-file-option.mobile-tap {
+	background-color: color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+}
+
+.csv-deck-file-info {
+	min-width: 0;
+	line-height: 1.35;
+	overflow-wrap: anywhere;
+}
+
+.csv-deck-file-name {
+	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
+	font-weight: var(--font-medium);
+	text-wrap: pretty;
+}
+
+.csv-deck-file-extension,
+.csv-deck-file-path {
+	color: var(--csv-picker-muted);
+	font-weight: var(--font-normal);
+}
+
+.csv-deck-file-path {
+	margin-top: 2px;
+	font-size: var(--font-ui-smaller);
+	word-break: keep-all;
+}
+
+.csv-deck-file-option .suggestion-highlight {
+	color: var(--text-normal);
+	background-color: var(--highlight-background, var(--text-highlight-bg));
+	font-weight: var(--font-semibold);
+}
+
+.csv-deck-file-picker .suggestion-empty {
+	color: var(--csv-picker-muted);
+	padding: 24px 16px;
+	line-height: 1.5;
+	white-space: pre-line;
+	text-wrap: balance;
+}
+
+.csv-deck-file-picker .csv-deck-file-bar {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	padding: 10px 18px;
+	border-top: var(--border-width) solid var(--background-modifier-border);
+	color: var(--csv-picker-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.csv-deck-file-count {
+	margin-inline-end: auto;
+	font-variant-numeric: tabular-nums;
+}
+
+.csv-deck-file-picker button.csv-deck-file-cancel {
+	display: none;
+}
+
+/* Leave the native phone search field at the keyboard edge. Keep Cancel in reach
+   even with a query, when the native × clears the text instead of dismissing. */
+.is-mobile .csv-deck-file-picker .csv-deck-file-bar {
+	order: -1;
+	flex-wrap: nowrap;
+	gap: 8px;
+	padding: 0;
+	padding-inline: 18px 8px;
+	border-top: none;
+	border-bottom: var(--border-width) solid var(--background-modifier-border);
+	text-align: start;
+}
+
+.is-mobile .csv-deck-file-count {
+	min-width: 0;
+	padding-block: 6px;
+	text-wrap: balance;
+}
+
+.is-mobile .csv-deck-file-bar .prompt-instruction {
+	display: none;
+}
+
+.is-mobile .csv-deck-file-picker button.csv-deck-file-cancel {
+	display: flex;
+	flex-shrink: 0;
+	min-width: 44px;
+	height: 44px;
+	padding-inline: 10px;
+	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
+	background-color: transparent;
+	box-shadow: none;
+}
+
+.is-mobile .csv-deck-file-picker button.csv-deck-file-cancel:active {
+	background-color: var(--background-modifier-hover);
+}
+
+.is-mobile .csv-deck-file-picker .csv-deck-file-option {
+	min-height: 60px;
+	padding-block: 9px;
+}
+
+.is-mobile .csv-deck-file-picker .csv-deck-file-path {
+	font-size: max(13px, var(--font-ui-smaller));
+}
+
+.is-mobile .csv-deck-file-picker input.prompt-input[type="text"] {
+	font-size: max(16px, var(--font-ui-medium));
+	padding-inline-start: 42px;
+}
+
+.is-mobile .csv-deck-file-picker .prompt-input-cta:not(:empty) {
+	inset-inline-end: 50px;
+}
+
+.is-mobile .csv-deck-file-picker .prompt-input:not(:placeholder-shown):has(~ .prompt-input-cta:empty) {
+	padding-inline-end: 54px;
+}
+
+.is-mobile .csv-deck-file-search-icon {
+	inset-inline-start: 12px;
+}
+
+.is-mobile .csv-deck-file-picker .prompt-input:placeholder-shown ~ .search-input-clear-button {
+	display: none;
+}
+
+.is-mobile .csv-deck-file-picker input.prompt-input:placeholder-shown {
+	padding-inline-end: 16px;
+}
+
+/* A keyboard may cover the web view without resizing it. Respect Obsidian's
+   keyboard inset as well as the available height of the native sheet. */
+.is-mobile .csv-deck-file-picker:not(.mod-native-search) {
+	--csv-picker-top: var(--prompt-top, calc((100vh - var(--prompt-max-height)) / 2));
+	--csv-picker-height: calc(100vh - var(--keyboard-height, 0px) - var(--csv-picker-top));
+	max-height: min(var(--prompt-max-height), var(--csv-picker-height) - var(--safe-area-inset-bottom, 0px));
+}
+
+.is-phone .csv-deck-file-picker:not(.mod-native-search) {
+	max-height: var(--csv-picker-height);
+}
+
+@media (orientation: landscape), (max-height: 340px) {
+	.is-phone .csv-deck-file-picker:not(.mod-native-search) {
+		--prompt-top: calc(var(--safe-area-inset-top, 0px) + 8px);
+		display: grid;
+		grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto;
+	}
+
+	.is-phone .csv-deck-file-picker:not(.mod-native-search) .prompt-results {
+		grid-area: 1 / 1 / 2 / -1;
+		padding-block: 4px;
+	}
+
+	.is-phone .csv-deck-file-picker:not(.mod-native-search) .prompt-input-container {
+		grid-area: 2 / 1;
+	}
+
+	.is-phone .csv-deck-file-picker:not(.mod-native-search) .csv-deck-file-bar {
+		grid-area: 2 / 2;
+		padding-inline: 0 8px;
+		margin-bottom: 8px;
+		border-bottom: none;
+	}
+
+	.is-phone .csv-deck-file-picker .csv-deck-file-option {
+		min-height: 48px;
+		padding-block: 5px;
+	}
+}
+
+@media (max-width: 520px) {
+	.csv-deck-file-bar .prompt-instruction {
+		display: none;
+	}
+}
+
+@media (orientation: landscape) and (max-width: 620px), (max-height: 340px) and (max-width: 620px) {
+	.is-phone .csv-deck-file-picker:not(.mod-native-search) .csv-deck-file-count {
+		display: none;
+	}
+}
+
 .csv-deck-jump-item {
 	display: flex;
 	flex-direction: column;

@@ -1,6 +1,7 @@
 import { Notice, Platform, Plugin, TFile, TFolder, debounce, getLanguage } from 'obsidian';
 
 import { copyCsvFileAsMarkdown, createNewCsvFile, hasTableAtCursor, tableToCsvFile } from './commands.ts';
+import { compareCsvFiles } from './csvFileSearch.ts';
 import { csvEmbedEditorExtension, registerCsvEmbedPostProcessor } from './embed.ts';
 import { setAppLanguage, t } from './i18n.ts';
 import { ICONS, registerIcons } from './icons.ts';
@@ -104,7 +105,7 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 		const files = this.app.vault
 			.getFiles()
 			.filter((file) => file.extension === 'csv')
-			.sort((a, b) => a.path.localeCompare(b.path));
+			.sort(compareCsvFiles);
 		if (files.length === 0) {
 			new Notice(t('noCsvFiles'));
 			return;
@@ -113,7 +114,6 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 		const modal = new CsvFileSuggestModal(this.app, files, (file) => {
 			void this.app.workspace.getLeaf(false).openFile(file);
 		});
-		modal.setPlaceholder(t('browseCsvPlaceholder'));
 		modal.open();
 	}
 

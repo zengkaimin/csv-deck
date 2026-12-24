@@ -1,29 +1,134 @@
-import type { App, TFile } from 'obsidian';
-import { FuzzySuggestModal, Modal, Setting } from 'obsidian';
+import type { App, FuzzyMatch, TFile } from 'obsidian';
+import { FuzzySuggestModal, Modal, Scope, Setting, renderMatches, setIcon } from 'obsidian';
 
-import { t } from './i18n.ts';
+import { prioritizeCsvNames } from './csvFileSearch.ts';
+import { formatCsvFileCount, t } from './i18n.ts';
+import { ICONS } from './icons.ts';
 import { FUNCTIONS, formulaError } from './table/formula.ts';
 
-/** A small, searchable list of CSV files used by the Ribbon browse action. */
+/** The Ribbon picker keeps Obsidian's keyboard, pointer and mobile sheet behaviour. */
 export class CsvFileSuggestModal extends FuzzySuggestModal<TFile> {
+	private static nextId = 0;
 	private readonly files: readonly TFile[];
 	private readonly onChoose: (file: TFile) => void;
+	private readonly countEl: HTMLElement;
+	private readonly clearEl: HTMLElement | null;
+	private readonly selectionObserver: MutationObserver;
+	private optionId = 0;
 
 	constructor(app: App, files: readonly TFile[], onChoose: (file: TFile) => void) {
 		super(app);
 		this.files = files;
 		this.onChoose = onChoose;
+		this.modalEl.addClass('csv-deck-file-picker');
+		this.setPlaceholder(t('browseCsvPlaceholder'));
+		this.emptyStateText = t('csvNoResults');
+		const search = this.inputEl.parentElement?.createSpan({
+			cls: 'csv-deck-file-search-icon',
+			attr: { 'aria-hidden': 'true' },
+		});
+		if (search) setIcon(search, ICONS.search);
+		this.clearEl = this.modalEl.querySelector('.search-input-clear-button');
+		this.clearEl?.setAttrs({ role: 'button', tabindex: 0 });
+		// Refocus before the native clear action hides the button on phones.
+		this.clearEl?.addEventListener(
+			'click',
+			() => {
+				if (this.inputEl.value) this.inputEl.focus();
+			},
+			{ capture: true },
+		);
+		this.clearEl?.addEventListener('keydown', (event) => {
+			if (event.key !== ' ') return;
+			event.preventDefault();
+			this.clearEl?.click();
+		});
+
+		this.setInstructions([
+			{ command: '↑ ↓', purpose: t('csvSelectFile') },
+			{ command: '↵', purpose: t('csvOpenFile') },
+			{ command: 'Esc', purpose: t('close') },
+		]);
+		const bar = this.modalEl.querySelector<HTMLElement>('.prompt-instructions') ?? this.modalEl.createDiv();
+		bar.addClass('csv-deck-file-bar');
+		this.countEl = bar.createSpan({ cls: 'csv-deck-file-count', attr: { role: 'status' } });
+		bar.prepend(this.countEl);
+		const cancel = bar.createEl('button', { cls: 'csv-deck-file-cancel', text: t('cancel') });
+		cancel.addEventListener('click', () => this.close());
+
+		// The native picker captures Enter before a focused button receives it.
+		this.scope = new Scope(this.scope);
+		this.scope.register([], 'Enter', (event) => {
+			if (event.isComposing) return true;
+			if (event.target === cancel) this.close();
+			else if (this.clearEl && event.target === this.clearEl) this.clearEl.click();
+			else this.selectActiveSuggestion(event);
+			return false;
+		});
+
+		this.selectionObserver = this.trackSelection();
 	}
 
-	getItems(): TFile[] {
+	/** Mirror the host's selection for assistive technology without handling arrow keys ourselves. */
+	private trackSelection(): MutationObserver {
+		const listId = `csv-deck-file-list-${++CsvFileSuggestModal.nextId}`;
+		this.countEl.id = `${listId}-count`;
+		this.resultContainerEl.setAttrs({ id: listId, role: 'listbox', 'aria-labelledby': this.countEl.id });
+		this.inputEl.setAttrs({
+			role: 'combobox',
+			'aria-label': t('browseCsvPlaceholder'),
+			'aria-expanded': true,
+			'aria-autocomplete': 'list',
+			'aria-controls': listId,
+		});
+		const observer = new MutationObserver(() => {
+			const active = this.resultContainerEl.querySelector('.csv-deck-file-option.is-selected');
+			this.resultContainerEl.querySelector('[aria-selected="true"]')?.setAttr('aria-selected', false);
+			active?.setAttr('aria-selected', true);
+			this.inputEl.setAttr('aria-activedescendant', active?.id ?? null);
+		});
+		observer.observe(this.resultContainerEl, { childList: true, subtree: true, attributeFilter: ['class'] });
+		return observer;
+	}
+
+	override onClose(): void {
+		this.selectionObserver.disconnect();
+		super.onClose();
+	}
+
+	override getItems(): TFile[] {
 		return [...this.files];
 	}
 
-	getItemText(file: TFile): string {
+	override getItemText(file: TFile): string {
 		return file.path;
 	}
 
-	onChooseItem(file: TFile, _evt: MouseEvent | KeyboardEvent): void {
+	override getSuggestions(query: string): FuzzyMatch<TFile>[] {
+		const results = super.getSuggestions(query);
+		this.countEl.setText(formatCsvFileCount(results.length, this.limit));
+		this.clearEl?.setAttribute('aria-label', t(query ? 'clearSearch' : 'close'));
+		return prioritizeCsvNames(results, query);
+	}
+
+	override renderSuggestion({ item, match }: FuzzyMatch<TFile>, el: HTMLElement): void {
+		el.addClass('csv-deck-file-option');
+		el.setAttrs({ id: `${this.resultContainerEl.id}-${++this.optionId}`, role: 'option' });
+		const icon = el.createSpan({ cls: 'csv-deck-file-icon', attr: { 'aria-hidden': 'true' } });
+		setIcon(icon, ICONS.csvFile);
+		const info = el.createDiv({ cls: 'csv-deck-file-info' });
+		const name = info.createDiv({ cls: 'csv-deck-file-name', attr: { dir: 'auto' } });
+		const path = info.createDiv({ cls: 'csv-deck-file-path', attr: { dir: 'auto' } });
+		// Obsidian's match offsets refer to the whole vault path, including the slash.
+		const offset = item.path.length - item.name.length;
+		renderMatches(name, item.basename, match.matches, -offset);
+		const extension = name.createSpan({ cls: 'csv-deck-file-extension' });
+		renderMatches(extension, item.name.slice(item.basename.length), match.matches, -offset - item.basename.length);
+		if (offset) renderMatches(path, item.path.slice(0, offset - 1), match.matches);
+		else path.setText(t('csvVaultRoot'));
+	}
+
+	override onChooseItem(file: TFile): void {
 		this.onChoose(file);
 	}
 }

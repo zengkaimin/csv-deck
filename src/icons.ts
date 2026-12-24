@@ -11,6 +11,7 @@ import { addIcon } from 'obsidian';
 
 export const ICONS = {
 	brand: 'csv-deck-i-brand',
+	csvFile: 'csv-deck-i-csv-file',
 	table: 'csv-deck-i-table',
 	gallery: 'csv-deck-i-gallery',
 	board: 'csv-deck-i-board',
@@ -78,6 +79,9 @@ const D = 'class="cd-duo" fill="currentColor" fill-opacity="0.18" stroke="none"'
 const SVG_LIBRARY: Record<CsvDeckIcon, string> = {
 	// Open Comma, with a wider opening for small tabs and note embeds.
 	[ICONS.brand]: '<path fill="currentColor" stroke="none" d="M8 17Q8 8 17 8H48C75 8 92 24 92 50S75 92 48 92H41C60 77 68 60 68 43C68 32 60 25 49 25H38Q28 25 28 35V49Q28 59 38 59H48C43 72 34 83 22 92H17Q8 92 8 83Z"/>',
+
+	// Flat table with 2px gaps between cells at the picker's 24px icon size.
+	[ICONS.csvFile]: '<path fill="currentColor" stroke="none" d="M12.5 29.2Q12.5 16.7 25 16.7H75Q87.5 16.7 87.5 29.2V33.3H12.5ZM12.5 41.7H37.5V58.3H12.5ZM45.8 41.7H87.5V58.3H45.8ZM12.5 66.7H37.5V83.3H25Q12.5 83.3 12.5 70.8ZM45.8 66.7H87.5V70.8Q87.5 83.3 75 83.3H45.8Z"/>',
 
 	// Views
 	[ICONS.table]: `<rect ${D} x="13" y="16" width="74" height="21" rx="8"/><g ${S}><rect x="13" y="16" width="74" height="68" rx="12"/><line x1="13" y1="37" x2="87" y2="37"/><line x1="13" y1="60" x2="87" y2="60"/><line x1="40" y1="37" x2="40" y2="84"/></g>`,
