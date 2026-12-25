@@ -1,8 +1,9 @@
 import type { App } from 'obsidian';
 import { Modal, Setting } from 'obsidian';
 
-import type { CsvDocument } from '../csv/document.ts';
 import { columnLabel, formatFindMatches, t } from '../i18n.ts';
+import type { BatchPreview } from './batchPreview.ts';
+import { preventRepeatedSubmit } from './dom.ts';
 import type { FindReplacePlan } from './findReplaceModel.ts';
 import { planFindReplace } from './findReplaceModel.ts';
 import type { CellWrite } from './range.ts';
@@ -12,11 +13,8 @@ export type { FindReplacePlan, FindReplaceQuery } from './findReplaceModel.ts';
 export { planFindReplace } from './findReplaceModel.ts';
 
 export interface FindReplaceModalOptions {
-	doc: CsvDocument;
-	columns: readonly Column[];
-	allRows: readonly number[];
-	filteredRows: readonly number[];
-	isFiltered: boolean;
+	preview: BatchPreview;
+	review: () => ReturnType<BatchPreview['review']>;
 	initialColumnIndex?: number | null;
 	initialFind?: string;
 }
@@ -56,7 +54,7 @@ class FindReplaceModal extends Modal {
 		super(app);
 		this.options = options;
 		this.resolve = resolve;
-		this.editableColumns = options.columns.filter((col) => !col.computed);
+		this.editableColumns = options.preview.source.columns.filter((col) => !col.computed);
 		this.findText = options.initialFind ?? '';
 		this.columnIndex =
 			options.initialColumnIndex !== undefined &&
@@ -64,7 +62,7 @@ class FindReplaceModal extends Modal {
 			this.editableColumns.some((col) => col.index === options.initialColumnIndex)
 				? options.initialColumnIndex
 				: null;
-		this.filteredOnly = options.isFiltered;
+		this.filteredOnly = options.preview.source.isFiltered;
 	}
 
 	override onOpen(): void {
@@ -114,7 +112,7 @@ class FindReplaceModal extends Modal {
 			});
 		});
 
-		if (this.options.isFiltered) {
+		if (this.options.preview.source.isFiltered) {
 			new Setting(this.contentEl).setName(t('filteredOnlyLabel')).addToggle((toggle) => {
 				toggle.setValue(this.filteredOnly).onChange((value) => {
 					this.filteredOnly = value;
@@ -123,7 +121,7 @@ class FindReplaceModal extends Modal {
 			});
 		}
 
-		this.summaryEl = this.contentEl.createDiv({ cls: 'csv-deck-find-replace-summary' });
+		this.summaryEl = this.contentEl.createDiv({ cls: 'csv-deck-find-replace-summary', attr: { role: 'status' } });
 
 		new Setting(this.contentEl)
 			.addButton((button) =>
@@ -135,8 +133,9 @@ class FindReplaceModal extends Modal {
 				button
 					.setButtonText(t('replaceAllCta'))
 					.setCta()
-					.onClick(() => this.submit());
+					.onClick(event => { if (event.detail <= 1) this.submit(); });
 				this.replaceBtn = button.buttonEl;
+				preventRepeatedSubmit(this.replaceBtn);
 			});
 
 		this.updatePreview();
@@ -147,12 +146,13 @@ class FindReplaceModal extends Modal {
 	}
 
 	private currentPlan(): FindReplacePlan {
-		return planFindReplace(this.options.doc, {
+		const { source } = this.options.preview;
+		return planFindReplace(source.doc, {
 			find: this.findText,
 			replace: this.replaceText,
 			columnIndex: this.columnIndex,
 			caseSensitive: this.caseSensitive,
-			rows: this.filteredOnly ? this.options.filteredRows : this.options.allRows,
+			rows: this.filteredOnly ? source.filteredRows : this.options.preview.allRows,
 			editableColumns: this.editableColumns.map((col) => col.index),
 		});
 	}
@@ -182,7 +182,7 @@ class FindReplaceModal extends Modal {
 
 	private bindSubmit(input: HTMLInputElement): void {
 		input.addEventListener('keydown', (event) => {
-			if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+			if (!event.isComposing && !event.repeat && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
 				event.preventDefault();
 				this.submit();
 			}
@@ -191,6 +191,13 @@ class FindReplaceModal extends Modal {
 
 	private submit(): void {
 		if (!this.findText) return;
+		const status = this.options.review();
+		if (status === 'abort') return this.close();
+		if (status === 'refresh') {
+			this.updatePreview();
+			this.summaryEl?.createDiv({ cls: 'csv-deck-batch-review', text: t('reviewBatch') });
+			return;
+		}
 		const plan = this.currentPlan();
 		if (plan.matchCount === 0) return;
 		this.result = plan;

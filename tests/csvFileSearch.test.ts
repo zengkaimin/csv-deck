@@ -13,6 +13,22 @@ function result(path: string, matches: [number, number][] = []) {
 }
 
 describe('CSV file picker', () => {
+	test('marks the current position on open and promotes a different exact namesake on search', () => {
+		const here = result('客户/报价清单.csv');
+		const other = result('采购/报价清单.csv');
+		const partial = result('采购/报价清单 2.csv');
+		const files = [partial, here, other];
+		const paths = (term: string) => prioritizeCsvNames(files, term, here.item.path).map(row => row.item.path);
+		assert.deepEqual(paths(''), [here.item.path, partial.item.path, other.item.path]);
+		for (const term of ['报价清单', '报价清单.CSV']) {
+			assert.equal(paths(term)[0], other.item.path);
+		}
+		assert.equal(prioritizeCsvNames([partial, here], '报价清单', here.item.path)[0]?.item, here.item);
+		assert.equal(prioritizeCsvNames(files, '客户/报价清单', here.item.path), files);
+		assert.equal(prioritizeCsvNames(files, '', '不在结果中.csv'), files);
+		assert.deepEqual(files, [partial, here, other]);
+	});
+
 	test('orders numbers naturally and keeps the same name in different folders together', () => {
 		const files = ['A/Week 10.csv', 'Z/Week 2.csv', 'Week 1.csv', 'B/Week 2.csv'].map(file);
 		assert.deepEqual(files.sort(compareCsvFiles).map((f) => f.path),

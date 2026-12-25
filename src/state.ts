@@ -44,6 +44,27 @@ export const DEFAULT_SETTINGS: CsvDeckSettings = {
  */
 export type StoredViewState = Omit<ViewState, 'search'>;
 
+/** A tab owns its edits, not every setting it happened to read on open. */
+export function changedSettings(previous: StoredViewState, next: StoredViewState): Partial<StoredViewState> {
+	const changes: Partial<StoredViewState> = {};
+	for (const key of Object.keys(next) as (keyof StoredViewState)[]) {
+		if (!sameJson(previous[key], next[key])) Object.assign(changes, { [key]: next[key] });
+	}
+	return changes;
+}
+
+/** Apply shared settings without moving another tab off its current surface or changing its search. */
+export function receiveSettings(state: ViewState, changes: Partial<StoredViewState>): boolean {
+	const shared = { ...changes };
+	delete shared.viewMode;
+	if (!Object.keys(shared).length) return false;
+	const copy = fromStored({ ...toStored(state), ...shared });
+	for (const key of Object.keys(shared) as (keyof StoredViewState)[]) {
+		Object.assign(state, { [key]: copy[key] });
+	}
+	return true;
+}
+
 export interface StoredData {
 	settings: CsvDeckSettings;
 	files: Record<string, StoredViewState>;

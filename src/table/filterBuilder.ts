@@ -62,6 +62,7 @@ export class FilterBuilder {
 	private exportBtnEl: HTMLButtonElement | null = null;
 	private anchorEl: HTMLElement | null = null;
 	private listeningDoc: Document | null = null;
+	private stopLayout: (() => void) | null = null;
 
 	private columns: readonly Column[] = [];
 	private drafts: DraftRow[] = [];
@@ -76,7 +77,7 @@ export class FilterBuilder {
 	};
 
 	private readonly onDocKeyDown = (event: KeyboardEvent): void => {
-		if (event.key !== 'Escape' || !this.el) return;
+		if (event.isComposing || event.key !== 'Escape' || !this.el) return;
 		event.preventDefault();
 		event.stopPropagation();
 		this.close();
@@ -193,9 +194,8 @@ export class FilterBuilder {
 		this.headerToggleEl = check;
 		headerToggleLabel.createSpan({ text: t('toggleHeaderFilters') });
 
-		if (!Platform.isMobile) {
-			this.position(anchor);
-		}
+		if (Platform.isMobile) this.watchSheet(pop);
+		else this.position(anchor);
 
 		// The document the popover is in, which in a popout window is not the main one.
 		this.listeningDoc = pop.doc;
@@ -210,6 +210,8 @@ export class FilterBuilder {
 
 	close(): void {
 		if (!this.el) return;
+		this.stopLayout?.();
+		this.stopLayout = null;
 		this.listeningDoc?.removeEventListener('pointerdown', this.onDocPointerDown, true);
 		this.listeningDoc?.removeEventListener('keydown', this.onDocKeyDown, true);
 		this.listeningDoc = null;
@@ -303,7 +305,9 @@ export class FilterBuilder {
 			const row = list.createDiv({ cls: 'csv-deck-filter-row-card' });
 
 			// Column dropdown
-			const colSelect = row.createEl('select', { cls: 'dropdown csv-deck-filter-select is-col' });
+			const colSelect = row.createEl('select', {
+				cls: 'dropdown csv-deck-filter-select is-col', attr: { 'aria-label': t('filterColumn') },
+			});
 			for (const column of this.columns) {
 				const opt = colSelect.createEl('option', {
 					text: columnLabel(column),
@@ -324,7 +328,7 @@ export class FilterBuilder {
 				row.createSpan({ cls: 'csv-deck-filter-raw-tag', text: t('customExpression') });
 				const input = row.createEl('input', {
 					cls: 'csv-deck-filter-val',
-					attr: { type: 'text', placeholder: t('filterValuePlaceholder') },
+					attr: { type: 'text', placeholder: t('filterValuePlaceholder'), 'aria-label': t('filterValue') },
 				});
 				input.value = draft.rawExpression;
 				input.addEventListener('input', () => {
@@ -333,7 +337,9 @@ export class FilterBuilder {
 				});
 			} else {
 				// Operator dropdown
-				const opSelect = row.createEl('select', { cls: 'dropdown csv-deck-filter-select is-op' });
+				const opSelect = row.createEl('select', {
+					cls: 'dropdown csv-deck-filter-select is-op', attr: { 'aria-label': t('filterOperator') },
+				});
 				for (const op of FILTER_OPERATORS) {
 					const opt = opSelect.createEl('option', {
 						text: t(OPERATOR_LABELS[op]),
@@ -344,7 +350,7 @@ export class FilterBuilder {
 
 				const valInput = row.createEl('input', {
 					cls: 'csv-deck-filter-val',
-					attr: { type: 'text', placeholder: t('filterValuePlaceholder') },
+					attr: { type: 'text', placeholder: t('filterValuePlaceholder'), 'aria-label': t('filterValue') },
 				});
 				valInput.value = draft.value;
 				valInput.toggleClass('is-hidden', !operatorNeedsValue(draft.operator));
@@ -379,6 +385,49 @@ export class FilterBuilder {
 				this.renderList();
 			});
 		}
+	}
+
+	/** A software keyboard may resize just the visual viewport, not the Obsidian pane. */
+	private watchSheet(pop: HTMLElement): void {
+		const win = pop.win;
+		const viewport = win.visualViewport;
+		let frame = 0;
+		const update = () => {
+			frame = 0;
+			const bounds = this.root.getBoundingClientRect();
+			const top = viewport?.offsetTop ?? 0;
+			const bottom = Math.min(bounds.bottom, top + (viewport?.height ?? win.innerHeight));
+			const height = Math.max(0, bottom - Math.max(top, bounds.top));
+			pop.setCssProps({
+				'--csv-deck-sheet-bottom': `${Math.max(0, bounds.bottom - bottom)}px`,
+				'--csv-deck-sheet-height': `${Math.max(0, height - 6)}px`,
+			});
+			pop.toggleClass('is-short', height < 420);
+			const active = asElement(pop.doc.activeElement);
+			if (!active || !pop.contains(active)) return;
+			const panel = pop.getBoundingClientRect();
+			const row = active.closest('.csv-deck-filter-row-card')?.getBoundingClientRect();
+			const target = row && row.height + 12 < panel.height ? row : active.getBoundingClientRect();
+			if (target.bottom > panel.bottom - 6) pop.scrollTop += target.bottom - panel.bottom + 6;
+			else if (target.top < panel.top + 6) pop.scrollTop += target.top - panel.top - 6;
+		};
+		const schedule = () => {
+			if (!frame) frame = win.requestAnimationFrame(update);
+		};
+		const observer = new ResizeObserver(schedule);
+		observer.observe(this.root);
+		if (this.listEl) observer.observe(this.listEl);
+		pop.addEventListener('focusin', schedule);
+		viewport?.addEventListener('resize', schedule);
+		viewport?.addEventListener('scroll', schedule);
+		update();
+		this.stopLayout = () => {
+			observer.disconnect();
+			if (frame) win.cancelAnimationFrame(frame);
+			pop.removeEventListener('focusin', schedule);
+			viewport?.removeEventListener('resize', schedule);
+			viewport?.removeEventListener('scroll', schedule);
+		};
 	}
 
 	private position(anchor: HTMLElement): void {

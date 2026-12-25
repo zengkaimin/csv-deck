@@ -131,7 +131,8 @@ export class CellSuggest {
 		// Scrolled out of the table's box, the editor is out of sight, and a list
 		// left floating where it went would point at the toolbar or the status bar.
 		const clip = this.input.closest('.csv-deck-scroll')?.getBoundingClientRect();
-		this.el.toggleClass('is-offscreen', !!clip && (box.bottom < clip.top || box.top > clip.bottom));
+		this.el.toggleClass('is-offscreen', this.input.hasClass('is-offscreen') ||
+			!!clip && (box.bottom < clip.top || box.top > clip.bottom || box.right < clip.left || box.left > clip.right));
 		const win = this.input.win;
 		const below = win.innerHeight - box.bottom;
 		this.el.style.setProperty('left', `${Math.round(box.left)}px`);

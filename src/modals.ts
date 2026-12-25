@@ -10,15 +10,17 @@ import { FUNCTIONS, formulaError } from './table/formula.ts';
 export class CsvFileSuggestModal extends FuzzySuggestModal<TFile> {
 	private static nextId = 0;
 	private readonly files: readonly TFile[];
+	private readonly currentPath?: string;
 	private readonly onChoose: (file: TFile) => void;
 	private readonly countEl: HTMLElement;
 	private readonly clearEl: HTMLElement | null;
 	private readonly selectionObserver: MutationObserver;
 	private optionId = 0;
 
-	constructor(app: App, files: readonly TFile[], onChoose: (file: TFile) => void) {
+	constructor(app: App, files: readonly TFile[], onChoose: (file: TFile) => void, currentPath?: string) {
 		super(app);
 		this.files = files;
+		this.currentPath = currentPath;
 		this.onChoose = onChoose;
 		this.modalEl.addClass('csv-deck-file-picker');
 		this.setPlaceholder(t('browseCsvPlaceholder'));
@@ -108,7 +110,7 @@ export class CsvFileSuggestModal extends FuzzySuggestModal<TFile> {
 		const results = super.getSuggestions(query);
 		this.countEl.setText(formatCsvFileCount(results.length, this.limit));
 		this.clearEl?.setAttribute('aria-label', t(query ? 'clearSearch' : 'close'));
-		return prioritizeCsvNames(results, query);
+		return prioritizeCsvNames(results, query, this.currentPath);
 	}
 
 	override renderSuggestion({ item, match }: FuzzyMatch<TFile>, el: HTMLElement): void {
@@ -126,6 +128,10 @@ export class CsvFileSuggestModal extends FuzzySuggestModal<TFile> {
 		renderMatches(extension, item.name.slice(item.basename.length), match.matches, -offset - item.basename.length);
 		if (offset) renderMatches(path, item.path.slice(0, offset - 1), match.matches);
 		else path.setText(t('csvVaultRoot'));
+		if (item.path === this.currentPath) {
+			el.setAttr('aria-current', 'true');
+			el.createSpan({ cls: 'csv-deck-file-current', text: t('currentFile') });
+		}
 	}
 
 	override onChooseItem(file: TFile): void {
@@ -236,7 +242,7 @@ class PromptModal extends Modal {
 			text.inputEl.focus();
 			text.inputEl.select();
 			text.inputEl.addEventListener('keydown', (event) => {
-				if (event.key !== 'Enter') return;
+				if (event.key !== 'Enter' || event.isComposing) return;
 				event.preventDefault();
 				this.submit();
 			});
@@ -336,7 +342,7 @@ class FormulaModal extends Modal {
 				area.inputEl.addEventListener('keydown', (event) => {
 					// Enter submits, as everywhere else here; a formula long enough to
 					// want a line break in it can still have one with Shift.
-					if (event.key !== 'Enter' || event.shiftKey) return;
+					if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
 					event.preventDefault();
 					this.submit();
 				});

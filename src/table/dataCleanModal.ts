@@ -1,9 +1,10 @@
 import type { App } from 'obsidian';
 import { Modal, Setting } from 'obsidian';
 
-import type { CsvDocument } from '../csv/document.ts';
 import { columnLabel, formatDedupeSummary, t } from '../i18n.ts';
+import type { BatchPreview } from './batchPreview.ts';
 import { findDuplicateRows } from './dataCleanModel.ts';
+import { preventRepeatedSubmit } from './dom.ts';
 import type { FieldFormat } from './richFields.ts';
 import { parseMultiSelect, resolveOptionTone, toggleMultiSelectValue } from './richFields.ts';
 import type { Column } from './viewModel.ts';
@@ -15,10 +16,8 @@ import type { Column } from './viewModel.ts';
  */
 
 export interface DedupeModalOptions {
-	doc: CsvDocument;
-	columns: readonly Column[];
-	filteredRows: readonly number[];
-	isFiltered: boolean;
+	preview: BatchPreview;
+	review: () => ReturnType<BatchPreview['review']>;
 	initialColumnIndex?: number | 'all';
 }
 
@@ -36,6 +35,7 @@ class DedupeModal extends Modal {
 	private filteredOnly: boolean;
 	private ignoreCaseAndSpace = true;
 	private summaryEl: HTMLElement | null = null;
+	private filteredOption: HTMLOptionElement | null = null;
 	private confirmBtn: HTMLButtonElement | null = null;
 	private currentMatches: number[] = [];
 	private settled = false;
@@ -45,14 +45,14 @@ class DedupeModal extends Modal {
 		this.options = options;
 		this.resolve = resolve;
 		this.columnChoice = options.initialColumnIndex ?? 'all';
-		this.filteredOnly = options.isFiltered;
+		this.filteredOnly = options.preview.source.isFiltered;
 	}
 
 	override onOpen(): void {
 		this.titleEl.setText(t('dedupeTitle'));
 		this.contentEl.addClass('csv-deck-clean-modal');
 
-		const editableCols = this.options.columns.filter((col) => !col.computed);
+		const editableCols = this.options.preview.source.columns.filter((col) => !col.computed);
 
 		new Setting(this.contentEl).setName(t('dedupeByColumn')).addDropdown((dd) => {
 			dd.addOption('all', t('dedupeEntireRow'));
@@ -76,9 +76,10 @@ class DedupeModal extends Modal {
 			});
 		});
 
-		if (this.options.isFiltered) {
+		if (this.options.preview.source.isFiltered) {
 			new Setting(this.contentEl).setName(t('dedupeScope')).addDropdown((dd) => {
-				dd.addOption('filtered', `${t('dedupeScopeFiltered')} (${this.options.filteredRows.length})`);
+				dd.addOption('filtered', t('dedupeScopeFiltered'));
+				this.filteredOption = dd.selectEl.querySelector('option[value="filtered"]');
 				dd.addOption('all', t('dedupeScopeAll'));
 				dd.setValue(this.filteredOnly ? 'filtered' : 'all');
 				dd.onChange((val) => {
@@ -96,7 +97,7 @@ class DedupeModal extends Modal {
 			});
 		});
 
-		this.summaryEl = this.contentEl.createDiv({ cls: 'csv-deck-find-replace-summary' });
+		this.summaryEl = this.contentEl.createDiv({ cls: 'csv-deck-find-replace-summary', attr: { role: 'status' } });
 
 		new Setting(this.contentEl)
 			.addButton((btn) =>
@@ -105,24 +106,34 @@ class DedupeModal extends Modal {
 				}),
 			)
 			.addButton((btn) => {
-				btn.setButtonText(t('dedupeCta')).setWarning().onClick(() => {
-					if (this.currentMatches.length === 0) return;
+				btn.setButtonText(t('dedupeCta')).setWarning().onClick(event => {
+					if (event.detail > 1 || this.currentMatches.length === 0) return;
+					const status = this.options.review();
+					if (status === 'abort') return this.close();
+					if (status === 'refresh') {
+						this.recompute();
+						this.summaryEl?.createDiv({ cls: 'csv-deck-batch-review', text: t('reviewBatch') });
+						return;
+					}
 					this.settled = true;
 					this.resolve(this.currentMatches);
 					this.close();
 				});
 				this.confirmBtn = btn.buttonEl;
+				preventRepeatedSubmit(this.confirmBtn);
 			});
 
 		this.recompute();
 	}
 
 	private recompute(): void {
-		this.currentMatches = findDuplicateRows(this.options.doc, {
+		const { doc, filteredRows } = this.options.preview.source;
+		this.filteredOption?.setText(`${t('dedupeScopeFiltered')} (${filteredRows.length})`);
+		this.currentMatches = findDuplicateRows(doc, {
 			columnIndex: this.columnChoice,
 			keep: this.keep,
 			ignoreCaseAndSpace: this.ignoreCaseAndSpace,
-			rows: this.filteredOnly ? this.options.filteredRows : undefined,
+			rows: this.filteredOnly ? filteredRows : undefined,
 		});
 		const count = this.currentMatches.length;
 		if (this.summaryEl) {
@@ -213,7 +224,7 @@ class BulkEditModal extends Modal {
 			});
 			this.inputEl = text.inputEl;
 			text.inputEl.addEventListener('keydown', (event) => {
-				if (event.key === 'Enter') {
+				if (event.key === 'Enter' && !event.isComposing) {
 					event.preventDefault();
 					this.submit();
 				}

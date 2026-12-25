@@ -1,17 +1,19 @@
-import type { HoverParent, HoverPopover, Menu, WorkspaceLeaf } from 'obsidian';
-import { Notice, Scope, TextFileView, setIcon, setTooltip } from 'obsidian';
+import type { HoverParent, HoverPopover, Menu, TFile, WorkspaceLeaf } from 'obsidian';
+import { Notice, Scope, TextFileView, debounce, setIcon, setTooltip } from 'obsidian';
 
 import { copyText } from './clipboard.ts';
 import { exportMatrixToCsvFile } from './commands.ts';
 import type { CsvDocument } from './csv/document.ts';
 import { parseCsv } from './csv/parse.ts';
 import { serializeCsv, verifyRoundTrip } from './csv/serialize.ts';
+import { editedText, textareaText } from './csv/textEdit.ts';
 import { toMatrix } from './csv/model.ts';
 import { History } from './history.ts';
 import { t } from './i18n.ts';
 import { ICONS } from './icons.ts';
 import { toMarkdownTable } from './markdownTable.ts';
-import type { CsvDeckSettings } from './state.ts';
+import { changedSettings, receiveSettings, toStored, type CsvDeckSettings, type StoredViewState } from './state.ts';
+import { moveColumnSettings, type ColumnRename } from './table/columnRename.ts';
 import { asElement, isTextEntry } from './table/dom.ts';
 import { TableGrid } from './table/grid.ts';
 import type { GridHost } from './table/grid.ts';
@@ -39,7 +41,7 @@ export interface ViewHost {
 	/** The view state saved for a path, or a fresh one. */
 	viewStateFor(path: string): ViewState;
 	/** Persist the view state for a path. Never touches the CSV. */
-	saveViewState(path: string, state: ViewState): void;
+	saveViewState(path: string, changes: Partial<StoredViewState>, sender: CsvDeckView): void;
 	/** Mirrors status bar info into Obsidian's native desktop status bar when this view is active. */
 	updateStatusBar?(view: CsvDeckView, status: { text: string; selection: string | null }): void;
 }
@@ -50,7 +52,8 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 	private grid: TableGrid | null = null;
 	private doc: CsvDocument | null = null;
 	private state: ViewState = emptyViewState();
-	private history = new History('');
+	private savedState = toStored(this.state);
+	private history = new History<ColumnRename>('');
 	/**
 	 * What `doc` serialises to, kept so that the several readers of it per edit —
 	 * the undo stack, the save, our own save coming back — share one pass over the
@@ -66,6 +69,14 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 	/** The plain text, shown instead of the table. */
 	private source = false;
 	private sourceEl: HTMLTextAreaElement | null = null;
+	private sourceOriginal = '';
+	// TextFileView automatically merges incoming text before setViewData when
+	// marked dirty. Keep a source draft local during the same 2s idle interval
+	// so we can offer both versions rather than silently merging conflicting CSV.
+	private readonly saveSourceSoon = debounce(() => {
+		if (this.sourceEl && this.sourceText() !== this.sourceOriginal) void this.save();
+	}, 2000, true);
+	private draftShelf!: HTMLElement;
 
 	private tableRoot!: HTMLElement;
 	private sourceRoot!: HTMLElement;
@@ -92,12 +103,33 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 	}
 
 	/**
-	 * What gets written. In source mode that is the textarea, verbatim; otherwise
-	 * the document, which for an untouched file is the bytes it was read from.
+	 * A textarea normalizes line endings. Reconcile it with the bytes it was given.
 	 */
 	override getViewData(): string {
-		if (this.source && this.sourceEl) return this.sourceEl.value;
+		if (this.source && this.sourceEl) return this.sourceText();
 		return this.doc ? this.currentText(this.doc) : this.data;
+	}
+
+	private sourceText(): string {
+		return this.sourceEl ? editedText(this.sourceOriginal, this.sourceEl.value, this.doc?.eol) : this.data;
+	}
+
+	override async save(clear?: boolean): Promise<void> {
+		const source = this.sourceEl;
+		const baseline = this.sourceOriginal;
+		if (source) this.saveSourceSoon.cancel();
+		await super.save(clear);
+		if (source && source === this.sourceEl && this.doc && baseline === this.sourceOriginal) {
+			this.sourceOriginal = this.data;
+		}
+	}
+
+	override async onUnloadFile(file: TFile): Promise<void> {
+		this.saveSourceSoon.cancel();
+		this.grid?.commitPendingEdits();
+		// The host only flushes dirty views on close. Include a draft typed just before switching tabs.
+		if (this.sourceEl && this.sourceText() !== this.sourceOriginal) this.requestSave();
+		await super.onUnloadFile(file);
 	}
 
 	private currentText(doc: CsvDocument): string {
@@ -109,7 +141,7 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 		// Our own save comes back around as a change to the file. Rebuilding then
 		// would throw away the selection, the scroll position and the undo stack
 		// on every autosave, so an identical document is left alone.
-		if (!clear && this.doc && data === this.currentText(this.doc)) {
+		if (!clear && this.doc && data === this.currentText(this.doc) && (!this.sourceEl || data === this.sourceOriginal)) {
 			this.data = data;
 			return;
 		}
@@ -119,9 +151,14 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 		// has changed, so the search, the sort and the cell the cursor is on stay
 		// as they are instead of going back to what was last saved.
 		const reloaded = !clear && this.doc !== null;
+		if (reloaded && this.source && this.sourceEl) {
+			this.saveSourceSoon.cancel();
+			const draft = this.sourceText();
+			if (draft !== this.sourceOriginal && draft !== data) this.keepDraft(t('editAsText'), draft, data);
+		}
 
-		this.data = data;
 		if (clear) this.clear();
+		this.data = data;
 
 		this.doc = this.read(data);
 		this.history.reset(data);
@@ -132,8 +169,14 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 			console.warn('[csv-deck] round-trip check failed, editing disabled for', this.file?.path);
 		}
 
-		if (!reloaded) this.state = this.host.viewStateFor(this.file?.path ?? '');
-		if (this.source && this.sourceEl) this.sourceEl.value = data;
+		if (!reloaded) {
+			this.state = this.host.viewStateFor(this.file?.path ?? '');
+			this.savedState = toStored(this.state);
+		}
+		if (this.source && this.sourceEl) {
+			this.sourceOriginal = data;
+			if (this.sourceEl.value !== textareaText(data)) this.sourceEl.value = data;
+		}
 		this.grid?.setDocument(this.doc, this.state, reloaded);
 		this.updateSourceToggle();
 	}
@@ -173,23 +216,30 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 		if (!path) return;
 		const search = this.state.search;
 		this.state = this.host.viewStateFor(path);
+		this.savedState = toStored(this.state);
 		this.state.search = search;
 		if (this.doc) this.doc.quoteStyle = this.host.settings.preserveQuoteStyle ? this.detectedQuoteStyle : 'minimal';
 		this.grid?.setDocument(this.doc, this.state, true);
 	}
 
 	override clear(): void {
+		this.saveSourceSoon.cancel();
+		this.draftShelf?.empty();
+		this.sourceOriginal = '';
+		if (this.sourceEl) this.sourceEl.value = '';
 		this.data = '';
 		this.doc = null;
 		this.serialized = null;
 		this.unsafe = false;
 		this.state = emptyViewState();
+		this.savedState = toStored(this.state);
 		this.history.reset('');
 		this.grid?.setDocument(null, this.state);
 	}
 
 	override async onOpen(): Promise<void> {
 		this.contentEl.addClass('csv-deck-view');
+		this.draftShelf = this.contentEl.createDiv({ cls: 'csv-deck-drafts', attr: { 'aria-live': 'polite' } });
 		this.tableRoot = this.contentEl.createDiv({ cls: 'csv-deck-mount' });
 		this.sourceRoot = this.contentEl.createDiv({ cls: 'csv-deck-source' });
 		this.sourceRoot.toggleClass('is-hidden', true);
@@ -207,6 +257,9 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 	}
 
 	override async onClose(): Promise<void> {
+		this.saveSourceSoon.cancel();
+		// FileView unloads the open file here when a different view replaces this leaf.
+		await super.onClose();
 		this.grid?.destroy();
 		this.grid = null;
 		this.contentEl.empty();
@@ -372,17 +425,41 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 		return this.file?.path ?? '';
 	}
 
-	onDocumentChange(): void {
+	/** Recoverable until explicitly dismissed or the tab changes file. Never written into the CSV. */
+	keepDraft(label: string, draft: string, current: string): void {
+		const panel = this.draftShelf.createEl('details', { cls: 'csv-deck-draft', attr: { open: '' } });
+		panel.createEl('summary', { text: `${label} · ${t('draftConflict')}` });
+		const fields = panel.createDiv({ cls: 'csv-deck-draft-fields' });
+		for (const [title, text] of [[t('draftValue'), draft], [t('currentValue'), current]] as const) {
+			const area = fields.createEl('label', { text: title }).createEl('textarea', { attr: { rows: 2, readonly: '' } });
+			area.value = text;
+		}
+		const actions = panel.createDiv({ cls: 'csv-deck-draft-actions' });
+		actions.createEl('button', { text: t('copyDraft'), cls: 'mod-cta' })
+			.addEventListener('click', () => void copyText(draft, t('draftCopied')));
+		actions.createEl('button', { text: t('dismissDraft') }).addEventListener('click', () => panel.remove());
+	}
+
+	onDocumentChange(rename?: ColumnRename): void {
 		if (this.unsafe || !this.doc) return;
 		this.serialized = serializeCsv(this.doc);
-		this.history.push(this.serialized);
+		this.history.push(this.serialized, rename);
 		this.requestSave();
 	}
 
 	onViewStateChange(): void {
 		const path = this.file?.path;
 		if (!path) return;
-		this.host.saveViewState(path, this.state);
+		const next = toStored(this.state);
+		const changes = changedSettings(this.savedState, next);
+		this.savedState = next;
+		if (Object.keys(changes).length) this.host.saveViewState(path, changes, this);
+	}
+
+	receiveViewChanges(changes: Partial<StoredViewState>): void {
+		if (!receiveSettings(this.state, changes)) return;
+		this.savedState = toStored(this.state);
+		this.grid?.syncSharedSettings(changes);
 	}
 
 	onExportFiltered(): void {
@@ -418,9 +495,9 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 		this.scope = scope;
 
 		scope.register(['Mod'], 'z', (event) => {
-			if (this.source || isDirtyCardInput(event.target)) return true;
+			if (this.source || isEditingText(event)) return true;
 			event.preventDefault();
-			this.applyHistory(this.history.undo());
+			this.applyHistory(true);
 			return false;
 		});
 		scope.register(['Mod'], 'f', (event) => {
@@ -469,16 +546,21 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 				return true;
 			});
 		}
-		scope.register(['Mod'], 'Enter', () => this.source || !this.grid?.fillShortcut());
+		scope.register(['Mod'], 'Enter', (event) => event.isComposing || this.source || !this.grid?.fillShortcut());
 		scope.register(['Mod', 'Shift'], 'z', (event) => {
-			if (this.source || isDirtyCardInput(event.target)) return true;
+			if (this.source || isEditingText(event)) return true;
 			event.preventDefault();
-			this.applyHistory(this.history.redo());
+			this.applyHistory(false);
 			return false;
 		});
 	}
 
-	private applyHistory(text: string | null): void {
+	private applyHistory(undo: boolean): void {
+		const migrate = (change: ColumnRename) => {
+			if (moveColumnSettings(this.state, change, undo)) new Notice(t('duplicateFormulaTarget'));
+			this.onViewStateChange();
+		};
+		const text = undo ? this.history.undo(migrate) : this.history.redo(migrate);
 		if (text === null) {
 			new Notice(t('nothingToUndo'));
 			return;
@@ -502,6 +584,7 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 			this.grid?.commitPendingEdits();
 			// Whatever the table has done so far is what the textarea starts from.
 			const text = this.doc ? this.currentText(this.doc) : this.data;
+			this.sourceOriginal = text;
 			this.sourceRoot.empty();
 			const area = this.sourceRoot.createEl('textarea', {
 				cls: 'csv-deck-source-area',
@@ -509,19 +592,22 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 			});
 			area.value = text;
 			this.sourceEl = area;
-			this.registerDomEvent(area, 'input', () => this.requestSave());
-			area.focus();
+			area.addEventListener('input', () => this.saveSourceSoon());
 		} else {
-			// Coming back the other way, the text is the source of truth.
-			const text = this.sourceEl?.value ?? this.data;
+			this.saveSourceSoon.cancel();
+			const text = this.sourceText();
+			const changed = text !== this.sourceOriginal;
+			this.sourceOriginal = '';
 			this.sourceEl = null;
 			this.sourceRoot.empty();
-			this.setViewData(text, false);
-			this.requestSave();
+			// A source autosave may already have reached disk while the grid was hidden.
+			if (!this.doc || text !== this.currentText(this.doc)) this.setViewData(text, false);
+			if (changed) this.requestSave();
 		}
 
 		this.tableRoot.toggleClass('is-hidden', this.source);
 		this.sourceRoot.toggleClass('is-hidden', !this.source);
+		this.sourceEl?.focus();
 		this.updateSourceToggle();
 		this.host.updateStatusBar?.(this, this.getStatusSummary());
 	}
@@ -592,6 +678,10 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 
 	async exportFilteredToCsv(): Promise<void> {
 		if (!this.doc || !this.grid) return;
+		if (this.grid.hasMissingFilter()) {
+			new Notice(t('missingFilter'));
+			return;
+		}
 		const matrix = this.grid.filteredMatrix(false);
 		if (matrix.length <= 1) {
 			new Notice(t('noRowsMatch'));
@@ -608,6 +698,10 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 
 	async copyFilteredAsMarkdown(): Promise<void> {
 		if (!this.grid) return;
+		if (this.grid.hasMissingFilter()) {
+			new Notice(t('missingFilter'));
+			return;
+		}
 		const matrix = this.grid.filteredMatrix(true);
 		if (matrix.length <= 1) {
 			new Notice(t('noRowsMatch'));
@@ -633,12 +727,6 @@ export class CsvDeckView extends TextFileView implements GridHost, HoverParent {
 	}
 }
 
-function isDirtyCardInput(target: EventTarget | null): boolean {
-	const el = asElement(target);
-	return (
-		el !== null &&
-		el.instanceOf(HTMLTextAreaElement) &&
-		el.classList.contains('csv-deck-card-input') &&
-		el.dataset['dirty'] === 'true'
-	);
+function isEditingText(event: KeyboardEvent): boolean {
+	return event.isComposing || isTextEntry(event.target) || !!asElement(event.target)?.isContentEditable;
 }

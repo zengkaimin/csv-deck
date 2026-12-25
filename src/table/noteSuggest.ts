@@ -46,7 +46,7 @@ export class NoteSuggest {
 	}
 
 	isActive(): boolean {
-		return this.active && this.shown.length > 0 && !this.el.hasClass('is-hidden');
+		return this.active && this.shown.length > 0 && !this.el.hasClass('is-hidden') && !this.el.hasClass('is-offscreen');
 	}
 
 	/** Handles navigation & acceptance keys; returns true when consumed. */
@@ -82,6 +82,9 @@ export class NoteSuggest {
 	place(): void {
 		if (!this.active) return;
 		const box = this.input.getBoundingClientRect();
+		const clip = this.input.closest('.csv-deck-scroll')?.getBoundingClientRect();
+		this.el.toggleClass('is-offscreen', this.input.hasClass('is-offscreen') ||
+			!!clip && (box.bottom < clip.top || box.top > clip.bottom || box.right < clip.left || box.left > clip.right));
 		const win = this.input.win;
 		const below = win.innerHeight - box.bottom;
 		this.el.style.setProperty('left', `${Math.round(box.left)}px`);

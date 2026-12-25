@@ -14,7 +14,8 @@
  * whatever wrote the file, which was probably git.
  */
 
-interface Patch {
+interface Patch<T> {
+	detail?: T;
 	/** Where the two texts first differ. */
 	at: number;
 	/** What the older text has there. */
@@ -24,7 +25,7 @@ interface Patch {
 }
 
 /** The smallest single span that turns `from` into `to`. */
-function diff(from: string, to: string): Patch {
+function diff<T>(from: string, to: string, detail?: T): Patch<T> {
 	const shorter = Math.min(from.length, to.length);
 	let start = 0;
 	while (start < shorter && from.charCodeAt(start) === to.charCodeAt(start)) start++;
@@ -35,19 +36,19 @@ function diff(from: string, to: string): Patch {
 	) {
 		end++;
 	}
-	return { at: start, before: from.slice(start, from.length - end), after: to.slice(start, to.length - end) };
+	return { at: start, before: from.slice(start, from.length - end), after: to.slice(start, to.length - end), detail };
 }
 
 function replace(text: string, at: number, length: number, insert: string): string {
 	return text.slice(0, at) + insert + text.slice(at + length);
 }
 
-export class History {
+export class History<T = never> {
 	private readonly limit: number;
 	/** Each takes the present text one step back. */
-	private readonly past: Patch[] = [];
+	private readonly past: Patch<T>[] = [];
 	/** Each takes the present text one step forward again. */
-	private readonly future: Patch[] = [];
+	private readonly future: Patch<T>[] = [];
 	/** The state the stack is currently at, so `push` knows what to record. */
 	private present: string;
 
@@ -57,9 +58,9 @@ export class History {
 	}
 
 	/** Records a change. `next` is the document *after* it. */
-	push(next: string): void {
+	push(next: string, detail?: T): void {
 		if (next === this.present) return;
-		this.past.push(diff(this.present, next));
+		this.past.push(diff(this.present, next, detail));
 		if (this.past.length > this.limit) this.past.shift();
 		this.present = next;
 		// A new edit after an undo abandons what was undone, the same as every
@@ -82,19 +83,21 @@ export class History {
 		return this.future.length > 0;
 	}
 
-	undo(): string | null {
+	undo(apply?: (detail: T) => void): string | null {
 		const patch = this.past.pop();
 		if (patch === undefined) return null;
 		this.future.push(patch);
 		this.present = replace(this.present, patch.at, patch.after.length, patch.before);
+		if (patch.detail !== undefined) apply?.(patch.detail);
 		return this.present;
 	}
 
-	redo(): string | null {
+	redo(apply?: (detail: T) => void): string | null {
 		const patch = this.future.pop();
 		if (patch === undefined) return null;
 		this.past.push(patch);
 		this.present = replace(this.present, patch.at, patch.before.length, patch.after);
+		if (patch.detail !== undefined) apply?.(patch.detail);
 		return this.present;
 	}
 }

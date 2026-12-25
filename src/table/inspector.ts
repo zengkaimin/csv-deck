@@ -2,6 +2,7 @@ import type { App, Component, HoverParent } from 'obsidian';
 import { Keymap, Menu, Notice, Platform, SearchComponent, TFile, setIcon, setTooltip } from 'obsidian';
 
 import type { CsvDocument } from '../csv/document.ts';
+import { editedText, textareaText } from '../csv/textEdit.ts';
 import { parseBoolean } from '../csv/types.ts';
 import {
 	columnTypeLabel,
@@ -35,7 +36,7 @@ import {
 import { renderRichValue } from './richRender.ts';
 import { PILL_TONES, detectImageRef, extractLinks, shortenUrl, splitHighlight } from './viewHelpers.ts';
 import type { TableModel, ViewState } from './viewModel.ts';
-import { asElement, isTextEntry } from './dom.ts';
+import { asElement, autoSize, isTextEntry } from './dom.ts';
 
 /**
  * The row card inspector: docked on wide desktop panes, overlay drawer on
@@ -60,6 +61,7 @@ export interface InspectorHost {
 	readonly readOnly: boolean;
 	/** Vault path of the open CSV, used to resolve relative `[[wikilinks]]`. */
 	readonly sourcePath: string;
+	writeGuard(): () => boolean;
 	/** Distinct non-empty values currently present in a column, for pill selection. */
 	getColumnOptions(columnKey: string): string[];
 	/** Distinct tag options for a multi-select column. */
@@ -102,6 +104,14 @@ interface FieldNode {
 	errorEl: HTMLElement | null;
 	mediaEl: HTMLElement;
 	linksEl: HTMLElement;
+}
+
+interface FieldDraft {
+	row: number;
+	column: number;
+	value: string;
+	start: number;
+	end: number;
 }
 
 export class RowInspector {
@@ -175,6 +185,39 @@ export class RowInspector {
 		for (const node of this.fieldNodes.values()) {
 			this.commitField(node);
 		}
+	}
+
+	/** Temporarily detach a draft before rebuilding the card. Blur must not write into the new row. */
+	takeDraft(): FieldDraft | null {
+		if (this.row === null) return null;
+		for (const node of this.fieldNodes.values()) {
+			const input = node.inputEl;
+			if (!input || input.value === textareaText(node.originalValue)) continue;
+			const draft = {
+				row: this.row, column: node.columnIndex, value: input.value,
+				start: input.selectionStart, end: input.selectionEnd,
+			};
+			input.value = node.originalValue;
+			this.setDirty(node, false);
+			return draft;
+		}
+		return null;
+	}
+
+	restoreDraft(draft: FieldDraft): boolean {
+		if (draft.row !== this.row) return false;
+		for (const node of this.fieldNodes.values()) {
+			const input = node.inputEl;
+			if (node.columnIndex !== draft.column || !input || !input.isConnected) continue;
+			input.value = draft.value;
+			node.currentValue = draft.value;
+			this.setDirty(node, true);
+			autoSize(input);
+			input.focus({ preventScroll: true });
+			input.setSelectionRange(draft.start, draft.end);
+			return true;
+		}
+		return false;
 	}
 
 	render(
@@ -349,6 +392,7 @@ export class RowInspector {
 		this.fieldSearchEl = this.fieldSearchComp.inputEl;
 		this.fieldSearchEl.addClass('csv-deck-inspector-search');
 		component.registerDomEvent(this.fieldSearchEl, 'keydown', (event: KeyboardEvent) => {
+			if (event.isComposing || event.key === 'Process') return;
 			if (event.key === 'Escape') {
 				event.preventDefault();
 				event.stopPropagation();
@@ -370,6 +414,7 @@ export class RowInspector {
 		this.nextBtn = this.navButton(this.footerEl, 'next', `${t('nextRow')} (→ / Alt+→)`, () => this.step(1));
 
 		component.registerDomEvent(this.panelEl, 'keydown', (event: KeyboardEvent) => {
+			if (event.isComposing || event.key === 'Process') return;
 			const typing = isTextEntry(event.target);
 			if (event.key === 'Escape') {
 				if (typing) return;
@@ -1230,7 +1275,7 @@ export class RowInspector {
 
 			input.addEventListener('input', () => {
 				node.currentValue = input.value;
-				this.setDirty(node, input.value !== node.originalValue);
+				this.setDirty(node, input.value !== textareaText(node.originalValue));
 				copyBtn.toggleClass('is-hidden', input.value.trim() === '');
 				if (node.pillPreviewEl) this.renderPillPreview(node.pillPreviewEl, input.value);
 				if (node.checkboxEl) {
@@ -1244,6 +1289,7 @@ export class RowInspector {
 			});
 
 			input.addEventListener('keydown', (event) => {
+				if (event.isComposing || event.key === 'Process') return;
 				if (this.noteSuggest?.handleKeyDown(event)) return;
 				if (event.key === 'Escape') {
 					event.preventDefault();
@@ -1295,6 +1341,7 @@ export class RowInspector {
 	}
 
 	private openPillMenu(event: MouseEvent, field: RowCardField): void {
+		const valid = this.menuGuard();
 		const options = this.host.getColumnOptions(field.key);
 		const menu = new Menu();
 
@@ -1304,7 +1351,7 @@ export class RowInspector {
 					.setTitle(option)
 					.setChecked(option === field.value)
 					.onClick(() => {
-						if (this.row !== null) {
+						if (valid() && this.row !== null) {
 							this.host.onEditCell(this.row, field.columnIndex, option);
 						}
 					}),
@@ -1318,6 +1365,7 @@ export class RowInspector {
 				.setTitle(t('newOption'))
 				.setIcon(ICONS.edit)
 				.onClick(() => {
+					if (!valid()) return;
 					this.editingPillKeys.add(field.key);
 					this.rerenderCurrent();
 					const input = this.fieldNodes.get(field.key)?.inputEl;
@@ -1347,7 +1395,7 @@ export class RowInspector {
 					.setTitle(t('clear'))
 					.setIcon(ICONS.close)
 					.onClick(() => {
-						if (this.row !== null) {
+						if (valid() && this.row !== null) {
 							this.host.onEditCell(this.row, field.columnIndex, '');
 						}
 					}),
@@ -1358,6 +1406,7 @@ export class RowInspector {
 	}
 
 	private openMultiSelectMenu(event: MouseEvent, field: RowCardField): void {
+		const valid = this.menuGuard();
 		const options = this.host.getMultiSelectOptions?.(field.key) ?? this.host.getColumnOptions(field.key);
 		const selected = new Set(parseMultiSelect(field.value).map((tag) => tag.toLowerCase()));
 		const menu = new Menu();
@@ -1368,7 +1417,7 @@ export class RowInspector {
 					.setTitle(option)
 					.setChecked(selected.has(option.toLowerCase()))
 					.onClick(() => {
-						if (this.row !== null) {
+						if (valid() && this.row !== null) {
 							const next = toggleMultiSelectValue(field.value, option);
 							this.host.onEditCell(this.row, field.columnIndex, next);
 						}
@@ -1383,6 +1432,7 @@ export class RowInspector {
 				.setTitle(t('addTag'))
 				.setIcon(ICONS.edit)
 				.onClick(() => {
+					if (!valid()) return;
 					this.editingPillKeys.add(field.key);
 					this.rerenderCurrent();
 					const input = this.fieldNodes.get(field.key)?.inputEl;
@@ -1399,12 +1449,18 @@ export class RowInspector {
 					.setTitle(t('clear'))
 					.setIcon(ICONS.close)
 					.onClick(() => {
-						if (this.row !== null) this.host.onEditCell(this.row, field.columnIndex, '');
+						if (valid() && this.row !== null) this.host.onEditCell(this.row, field.columnIndex, '');
 					}),
 			);
 		}
 
 		menu.showAtMouseEvent(event);
+	}
+
+	private menuGuard(): () => boolean {
+		const row = this.row;
+		const current = this.host.writeGuard();
+		return () => current() && row === this.row;
 	}
 
 	private renderPillPreview(el: HTMLElement, value: string, columnKey?: string): void {
@@ -1542,7 +1598,7 @@ export class RowInspector {
 	private commitField(node: FieldNode): void {
 		const input = node.inputEl;
 		if (!input || this.row === null) return;
-		const next = input.value;
+		const next = editedText(node.originalValue, input.value, this.doc?.eol);
 		if (next === node.originalValue) {
 			this.setDirty(node, false);
 			return;
@@ -1624,12 +1680,6 @@ export function appendHighlighted(parent: HTMLElement, text: string, query: stri
 function matchesQuery(value: string, query: string): boolean {
 	if (!query) return false;
 	return value.toLowerCase().includes(query.toLowerCase());
-}
-
-function autoSize(textarea: HTMLTextAreaElement): void {
-	textarea.setCssProps({ height: 'auto' });
-	const height = textarea.scrollHeight;
-	if (height > 0) textarea.setCssProps({ height: `${height}px` });
 }
 
 function clamp(value: number, min: number, max: number): number {

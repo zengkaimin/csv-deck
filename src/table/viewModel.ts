@@ -434,6 +434,14 @@ export class TableValues {
 	}
 }
 
+/** Never broaden an export when a saved filter has lost its column. */
+export function hasMissingFilter(columns: readonly Column[], state: ViewState): boolean {
+	const filters = Object.entries(state.filters);
+	if (!filters.length) return false;
+	const keys = new Set(columns.map(column => column.key));
+	return filters.some(([key, expression]) => !keys.has(key) && compileFilter(expression).test !== null);
+}
+
 export function filterRows(
 	doc: CsvDocument,
 	columns: readonly Column[],
@@ -442,6 +450,7 @@ export function filterRows(
 	values: TableValues = new TableValues(doc, columns),
 ): number[] {
 	const search = state.search.trim().toLowerCase();
+	if (hasMissingFilter(columns, state)) return [];
 	// Compiled once per column rather than once per cell: a filter box holds an
 	// expression as often as a word now, and parsing it per row would be parsing
 	// it a hundred thousand times.

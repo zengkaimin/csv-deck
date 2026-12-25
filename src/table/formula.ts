@@ -63,7 +63,7 @@ type Token =
 	| { kind: 'number'; value: number }
 	| { kind: 'string'; value: string }
 	| { kind: 'name'; value: string }
-	| { kind: 'ref'; value: string }
+	| { kind: 'ref'; value: string; start: number; end: number }
 	| { kind: 'punct'; value: string };
 
 /** Longest first, so `<=` is never read as `<` followed by `=`. */
@@ -86,7 +86,7 @@ function tokenize(source: string): Token[] {
 		if (char === '[') {
 			const end = source.indexOf(']', at + 1);
 			if (end < 0) throw new FormulaError(formulaText.unclosedBracket());
-			tokens.push({ kind: 'ref', value: source.slice(at + 1, end).trim() });
+			tokens.push({ kind: 'ref', value: source.slice(at + 1, end).trim(), start: at, end: end + 1 });
 			at = end + 1;
 			continue;
 		}
@@ -121,6 +121,25 @@ function tokenize(source: string): Token[] {
 	}
 
 	return tokens;
+}
+
+/** Replace actual references only. A quoted string like "[price]" must stay literal. */
+export function renameReference(source: string, from: string, to: string): string {
+	let tokens: Token[];
+	try {
+		tokens = tokenize(source);
+	} catch {
+		// Don't try to rewrite a broken formula loaded from an older data.json.
+		return source;
+	}
+	let result = '';
+	let cursor = 0;
+	for (const token of tokens) {
+		if (token.kind !== 'ref' || token.value.toLowerCase() !== from.trim().toLowerCase()) continue;
+		result += source.slice(cursor, token.start) + '[' + to.trim() + ']';
+		cursor = token.end;
+	}
+	return result + source.slice(cursor);
 }
 
 /** A quote is closed by the same quote; a doubled one is a quote in the text, as in CSV itself. */

@@ -18,3 +18,19 @@ export function isTextEntry(target: EventTarget | null): target is HTMLInputElem
 	const el = asElement(target);
 	return el !== null && (el.instanceOf(HTMLInputElement) || el.instanceOf(HTMLTextAreaElement));
 }
+
+/** scrollHeight includes padding but excludes the border of our border-box fields. */
+export function autoSize(textarea: HTMLTextAreaElement): void {
+	textarea.setCssProps({ height: 'auto' });
+	const content = textarea.scrollHeight;
+	if (!content) return;
+	const border = textarea.offsetHeight - textarea.clientHeight;
+	textarea.setCssProps({ height: `${content + border}px` });
+}
+
+/** One held key must never confirm a refreshed batch a second time. */
+export function preventRepeatedSubmit(button: HTMLButtonElement): void {
+	button.addEventListener('keydown', event => {
+		if (event.key === 'Enter' && (event.repeat || event.isComposing)) event.preventDefault();
+	});
+}

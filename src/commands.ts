@@ -6,7 +6,7 @@ import type { CsvDocument } from './csv/document.ts';
 import { fromMatrix, toMatrix } from './csv/model.ts';
 import { parseCsv } from './csv/parse.ts';
 import { serializeCsv } from './csv/serialize.ts';
-import { formatCreateFailedNotice, formatExportedCsvNotice, formatTableToCsvNotice, t } from './i18n.ts';
+import { formatCreateFailedNotice, formatExportedCsvNotice, formatRowCount, formatTableToCsvNotice, t } from './i18n.ts';
 import { findTableAt, toMarkdownTable } from './markdownTable.ts';
 import { prompt } from './modals.ts';
 
@@ -69,7 +69,7 @@ export async function exportMatrixToCsvFile(
 	options: { folderPath: string; defaultBaseName: string; dialect?: CsvDocument },
 ): Promise<void> {
 	const rawName = await prompt(app, {
-		title: t('exportFilteredTitle'),
+		title: `${t('exportFilteredTitle')} · ${formatRowCount(Math.max(0, rows.length - 1))}`,
 		label: t('newCsvNameLabel'),
 		value: options.defaultBaseName,
 		cta: t('exportFilteredCta'),

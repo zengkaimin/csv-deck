@@ -10,6 +10,7 @@ import { CsvDeckSettingTab } from './settings.ts';
 import type { CsvDeckSettings, StoredViewState } from './state.ts';
 import {
 	DEFAULT_SETTINGS,
+	changedSettings,
 	fromStored,
 	isDefaultState,
 	mergeExternalData,
@@ -19,7 +20,7 @@ import {
 	renamePath,
 	toStored,
 } from './state.ts';
-import type { ViewState } from './table/viewModel.ts';
+import { emptyViewState, type ViewState } from './table/viewModel.ts';
 import { CSV_DECK_VIEW, CsvDeckView } from './view.ts';
 import type { ViewHost } from './view.ts';
 
@@ -94,17 +95,18 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 		this.followFiles();
 	}
 
-	/** Opens the current CSV immediately, or lets the user search all vault CSVs. */
+	/** Once in CSV Deck, the ribbon is a file switcher. Other CSV views still open directly. */
 	private openCsvBrowser(): void {
 		const active = this.app.workspace.getActiveFile();
-		if (active instanceof TFile && active.extension === 'csv') {
+		const current = this.app.workspace.getActiveViewOfType(CsvDeckView)?.file;
+		if (!current && active instanceof TFile && active.extension.toLowerCase() === 'csv') {
 			void this.app.workspace.getLeaf(false).openFile(active);
 			return;
 		}
 
 		const files = this.app.vault
 			.getFiles()
-			.filter((file) => file.extension === 'csv')
+			.filter((file) => file.extension.toLowerCase() === 'csv')
 			.sort(compareCsvFiles);
 		if (files.length === 0) {
 			new Notice(t('noCsvFiles'));
@@ -112,8 +114,8 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 		}
 
 		const modal = new CsvFileSuggestModal(this.app, files, (file) => {
-			void this.app.workspace.getLeaf(false).openFile(file);
-		});
+			if (file.path !== current?.path) void this.app.workspace.getLeaf(false).openFile(file);
+		}, current?.path);
 		modal.open();
 	}
 
@@ -537,9 +539,11 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 		return fromStored(entry);
 	}
 
-	saveViewState(path: string, state: ViewState): void {
+	saveViewState(path: string, changes: Partial<StoredViewState>, sender: CsvDeckView): void {
 		if (!path) return;
-		const stored = this.settings.rememberViewState ? toStored(state) : nonLayoutStored(state);
+		const previous = this.files[path] ?? toStored(emptyViewState());
+		const merged = { ...previous, ...changes };
+		const stored = this.settings.rememberViewState ? merged : nonLayoutStored(merged);
 		// Re-inserted rather than updated in place, so insertion order is recency
 		// order and `pruneFiles` can evict what has not been looked at in longest.
 		delete this.files[path];
@@ -549,6 +553,14 @@ export default class CsvDeckPlugin extends Plugin implements ViewHost {
 		this.dirtyPaths.add(path);
 		this.dataDirty = true;
 		this.persistSoon();
+		const shared = this.settings.rememberViewState
+			? changes
+			: changedSettings(nonLayoutStored(previous), stored);
+		for (const { view } of this.app.workspace.getLeavesOfType(CSV_DECK_VIEW)) {
+			if (view instanceof CsvDeckView && view !== sender && view.file?.path === path) {
+				view.receiveViewChanges(shared);
+			}
+		}
 		this.notifyStateListeners(new Set([path]));
 	}
 

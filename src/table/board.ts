@@ -11,7 +11,7 @@ import { renderRichValue } from './richRender.ts';
 import type { RowGroup } from './viewHelpers.ts';
 import { buildGroups, pickBoardColumn, shortenUrl, visibleColumnsOf } from './viewHelpers.ts';
 import type { Column, TableModel, ViewState } from './viewModel.ts';
-import { CELL_ERROR, isFiltering } from './viewModel.ts';
+import { CELL_ERROR } from './viewModel.ts';
 import { asElement } from './dom.ts';
 
 /**
@@ -33,7 +33,7 @@ export interface BoardHost {
 	onMoveCard(rowIndex: number, columnIndex: number, newValue: string): void;
 	onAddCardInLane(columnIndex: number, laneValue: string): void;
 	onChangeBoardColumn(columnKey: string): void;
-	onClearFilters?(): void;
+	onEmpty(parent: HTMLElement): void;
 }
 
 export class BoardView {
@@ -74,6 +74,8 @@ export class BoardView {
 	): void {
 		this.model = model;
 		this.state = state;
+		// A re-render replaces the cards and may also change what the dragged row index means.
+		this.draggedRow = null;
 		this.lastPreferredColumn = preferredColumnKey;
 		this.lastHighlighted = highlightedRow;
 		this.containerEl.toggleClass('is-hidden', !visible);
@@ -92,27 +94,17 @@ export class BoardView {
 		this.lanesEl.empty();
 		this.orderedRows = [];
 
-		if (!boardCol || model.columns.length === 0) {
+		if (!model.columns.length || !model.visible.length) {
+			this.host.onEmpty(this.lanesEl);
+			return;
+		}
+		if (!boardCol) {
 			this.lanesEl.createDiv({ cls: 'csv-deck-gallery-empty', text: t('boardNoColumns') });
 			return;
 		}
 
 		const grouped = buildGroups(model, boardCol.key);
 		const groups: RowGroup[] = grouped ? grouped.groups : [];
-		if (groups.length === 0) {
-			const empty = this.lanesEl.createDiv({ cls: 'csv-deck-gallery-empty' });
-			const filtering = isFiltering(state);
-			empty.createDiv({ text: filtering ? t('noRowsMatch') : t('headerOnly') });
-			if (filtering && this.host.onClearFilters) {
-				const btn = empty.createEl('button', {
-					cls: 'csv-deck-gallery-empty-action',
-					text: t('clearFilters'),
-					attr: { type: 'button' },
-				});
-				btn.addEventListener('click', () => this.host.onClearFilters?.());
-			}
-			return;
-		}
 
 		for (const group of groups) {
 			for (const rowIndex of group.rows) this.orderedRows.push(rowIndex);

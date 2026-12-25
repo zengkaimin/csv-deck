@@ -27,6 +27,49 @@
 	display: none;
 }
 
+.csv-deck-drafts {
+	flex: 0 1 auto;
+	max-height: 42%;
+	overflow: auto;
+	background: var(--background-secondary);
+}
+
+.csv-deck-drafts:empty {
+	display: none;
+}
+
+.csv-deck-draft {
+	padding: 10px 14px;
+	border-bottom: 1px solid var(--background-modifier-border);
+	font-size: var(--font-ui-small);
+}
+
+.csv-deck-draft summary {
+	cursor: pointer;
+	font-weight: var(--font-medium);
+}
+
+.csv-deck-draft-fields,
+.csv-deck-draft-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-top: 10px;
+}
+
+.csv-deck-draft-fields label {
+	flex: 1 1 180px;
+	min-width: 0;
+	color: var(--text-muted);
+}
+
+.csv-deck-draft-fields textarea {
+	display: block;
+	width: 100%;
+	margin-top: 4px;
+	color: var(--text-normal);
+}
+
 .csv-deck {
 	--csv-deck-bar-height: 32px;
 	--csv-deck-bar-inner: calc(var(--csv-deck-bar-height) - 1px);
@@ -40,6 +83,8 @@
 	--csv-deck-border-strong: color-mix(in srgb, var(--background-modifier-border-hover) 82%, transparent);
 	--csv-deck-surface-subtle: color-mix(in srgb, var(--background-secondary) 55%, var(--background-primary));
 	--csv-deck-accent-soft: color-mix(in srgb, var(--interactive-accent) 11%, transparent);
+	--csv-deck-accent-text: color-mix(in srgb, var(--text-accent) 62%, var(--text-normal));
+	--csv-deck-error-text: color-mix(in srgb, var(--text-error) 62%, var(--text-normal));
 	--csv-deck-accent-hover: color-mix(in srgb, var(--interactive-accent) 18%, transparent);
 	--csv-deck-accent-border: color-mix(in srgb, var(--interactive-accent) 34%, transparent);
 	--csv-deck-accent-ring: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 24%, transparent);
@@ -106,6 +151,8 @@
 /* Mobile-only toolbar chrome stays hidden on desktop. */
 .csv-deck-mobile-meta,
 .csv-deck-mobile-triggers,
+.csv-deck button.csv-deck-mobile-view,
+.csv-deck button.csv-deck-mobile-more,
 .csv-deck-search-close {
 	display: none;
 }
@@ -164,7 +211,7 @@
 .csv-deck-view-switch .csv-deck-action.is-active:hover {
 	background-color: var(--background-primary);
 	box-shadow: inset 0 0 0 1px var(--csv-deck-accent-border), 0 1px 2px rgba(0, 0, 0, 0.07);
-	color: var(--text-accent) !important;
+	color: var(--csv-deck-accent-text) !important;
 }
 
 .csv-deck-search-wrap {
@@ -206,6 +253,11 @@
 	box-shadow: var(--csv-deck-accent-ring);
 }
 
+.csv-deck-search-native input.csv-deck-search::placeholder {
+	color: color-mix(in srgb, var(--text-normal) 76%, var(--background-primary));
+	opacity: 1;
+}
+
 .csv-deck-search-count {
 	flex: 0 0 auto;
 	display: inline-flex;
@@ -226,7 +278,7 @@
 .csv-deck-search-count.is-zero {
 	border-color: color-mix(in srgb, var(--text-error) 35%, transparent);
 	background-color: color-mix(in srgb, var(--text-error) 10%, transparent);
-	color: var(--text-error);
+	color: var(--csv-deck-error-text);
 }
 
 .csv-deck-search-count.is-hidden {
@@ -275,12 +327,12 @@
 .csv-deck button.csv-deck-pill-btn.is-active {
 	background-color: var(--csv-deck-accent-soft);
 	border-color: var(--csv-deck-accent-border);
-	color: var(--text-accent);
+	color: var(--csv-deck-accent-text);
 }
 
 .csv-deck button.csv-deck-pill-btn.is-active:hover {
 	background-color: var(--csv-deck-accent-hover);
-	color: var(--text-accent);
+	color: var(--csv-deck-accent-text);
 }
 
 .csv-deck-pill-btn-icon {
@@ -327,7 +379,7 @@
 .csv-deck button.csv-deck-add-row-btn {
 	background-color: var(--csv-deck-accent-soft);
 	box-shadow: inset 0 0 0 1px var(--csv-deck-accent-border);
-	color: var(--text-accent);
+	color: var(--csv-deck-accent-text);
 }
 
 .csv-deck button.csv-deck-add-row-btn:hover {
@@ -364,7 +416,7 @@
 .csv-deck-action.is-active:hover {
 	background-color: var(--csv-deck-accent-soft);
 	box-shadow: inset 0 0 0 1px var(--csv-deck-accent-border);
-	color: var(--text-accent) !important;
+	color: var(--csv-deck-accent-text) !important;
 }
 
 /* Keep hidden toolbar/view buttons strictly collapsed regardless of `.csv-deck button.*` display rules. */
@@ -580,6 +632,7 @@
 }
 
 .csv-deck-scroll {
+	position: relative;
 	flex: 1 1 auto;
 	min-width: 0;
 	min-height: 0;
@@ -1175,21 +1228,6 @@ mark.csv-deck-match {
 	background-image: linear-gradient(var(--text-selection), var(--text-selection));
 }
 
-/* The cell being edited holds a textarea that may be taller than one row, so it
-   stops clipping its contents and is the box that textarea positions against.
-   Qualified past `.csv-deck-table td`, whose `overflow: hidden` it overrides —
-   and the pinned case is spelled out separately, because `position: relative`
-   on a pinned cell would take it out of its column and scroll it away. */
-.csv-deck-table td.csv-deck-cell.is-editing {
-	position: relative;
-	overflow: visible;
-	z-index: 6;
-}
-
-.csv-deck-table td.csv-deck-cell.is-editing.is-pinned {
-	position: sticky;
-}
-
 .csv-deck-table td.csv-deck-cell.has-row-inspect:not(.is-pinned) {
 	position: relative;
 }
@@ -1278,6 +1316,8 @@ mark.csv-deck-match {
  */
 .csv-deck-editor {
 	position: absolute;
+	z-index: 1;
+	box-sizing: border-box;
 	top: 0;
 	left: 0;
 	width: 100%;
@@ -1302,6 +1342,16 @@ mark.csv-deck-match {
 	box-shadow: 0 0 0 2px var(--interactive-accent);
 }
 
+.csv-deck-editor.is-pinned {
+	z-index: 2;
+}
+
+/* Retain native focus, caret and undo when virtualization removes the target cell. */
+.csv-deck-editor.is-offscreen {
+	opacity: 0;
+	pointer-events: none;
+}
+
 .csv-deck-spacer td {
 	border: none;
 	background-color: transparent;
@@ -1309,7 +1359,7 @@ mark.csv-deck-match {
 }
 
 .csv-deck-table th.csv-deck-header.has-filter .csv-deck-header-name {
-	color: var(--text-accent);
+	color: var(--csv-deck-accent-text);
 }
 
 .csv-deck-table th.csv-deck-header.has-filter::after {
@@ -1348,8 +1398,7 @@ mark.csv-deck-match {
 	text-align: center;
 }
 
-.csv-deck button.csv-deck-empty-action,
-.csv-deck button.csv-deck-gallery-empty-action {
+.csv-deck button.csv-deck-empty-action {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -1360,15 +1409,14 @@ mark.csv-deck-match {
 	border-radius: 7px;
 	background-color: var(--csv-deck-accent-soft);
 	box-shadow: none;
-	color: var(--text-accent);
+	color: var(--csv-deck-accent-text);
 	font-size: var(--font-ui-smaller);
 	font-weight: var(--font-medium);
 	cursor: pointer;
 	transition: background-color 110ms ease, border-color 110ms ease;
 }
 
-.csv-deck button.csv-deck-empty-action:hover,
-.csv-deck button.csv-deck-gallery-empty-action:hover {
+.csv-deck button.csv-deck-empty-action:hover {
 	background-color: var(--csv-deck-accent-hover);
 	border-color: var(--interactive-accent);
 }
@@ -1506,7 +1554,6 @@ mark.csv-deck-match {
 	text-align: center;
 }
 
-.csv-deck-gallery-empty-action,
 .csv-deck-inspector-clear-btn {
 	margin-top: var(--size-2-2);
 	padding: 0 var(--size-4-3);
@@ -3152,12 +3199,18 @@ mark.csv-deck-match {
 .csv-deck-find-replace-summary.has-matches {
 	border-color: color-mix(in srgb, var(--interactive-accent) 34%, transparent);
 	background-color: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
-	color: var(--text-accent);
+	color: color-mix(in srgb, var(--text-accent) 62%, var(--text-normal));
 	font-weight: var(--font-medium);
 }
 
 .csv-deck-find-replace-summary.is-empty {
-	color: var(--text-error);
+	color: color-mix(in srgb, var(--text-error) 62%, var(--text-normal));
+}
+
+.csv-deck-batch-review {
+	margin-top: 4px;
+	color: var(--text-normal);
+	font-weight: var(--font-normal);
 }
 
 /* ------------------------------------------------------- Ribbon CSV picker */
@@ -3249,6 +3302,13 @@ mark.csv-deck-match {
 	min-width: 0;
 	line-height: 1.35;
 	overflow-wrap: anywhere;
+}
+
+.csv-deck-file-current {
+	flex-shrink: 0;
+	margin-inline-start: auto;
+	color: var(--csv-picker-muted);
+	font-size: var(--font-ui-smaller);
 }
 
 .csv-deck-file-name {
@@ -3733,10 +3793,9 @@ mark.csv-deck-match {
 	padding-bottom: max(0px, var(--view-bottom-spacing, 0px));
 }
 
-/* Compact single-row mobile header bar (~40px total, never wraps): search morphs
-   in place, view tools unfold as a sleek tray, and the bottom status bar tucks
-   into the header meta chip so the table/gallery gets maximum viewport height. */
+/* Preserve full counts. Narrow panes use a single switcher and can wrap at large text sizes. */
 .is-mobile .csv-deck-toolbar {
+	container: deck-toolbar / inline-size;
 	flex-direction: column;
 	flex-wrap: nowrap;
 	align-items: stretch;
@@ -3746,55 +3805,68 @@ mark.csv-deck-match {
 
 .is-mobile .csv-deck-toolbar-primary {
 	flex: 0 0 auto;
-	flex-wrap: nowrap;
+	flex-wrap: wrap;
 	width: 100%;
 	min-width: 0;
-	height: 34px;
-	gap: 6px;
-	overflow: hidden;
+	min-height: 44px;
+	gap: 4px;
 }
 
 .is-mobile .csv-deck button.csv-deck-mobile-meta {
 	display: inline-flex;
 	align-items: center;
-	margin-right: auto;
-	height: 26px;
-	padding: 0 8px;
-	border: 1px solid transparent;
-	border-radius: 999px;
+	flex: none;
+	margin-inline-end: auto;
+	min-width: 40px;
+	min-height: 40px;
+	padding: 0 6px;
+	border: none;
+	border-radius: var(--radius-s);
 	background-color: transparent;
 	box-shadow: none;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
 .is-mobile .csv-deck button.csv-deck-mobile-meta.is-filtered {
-	background-color: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
-	border-color: color-mix(in srgb, var(--interactive-accent) 30%, transparent);
-	color: var(--text-accent);
+	color: var(--text-normal);
 	font-weight: var(--font-medium);
 }
 
 .is-mobile .csv-deck-mobile-triggers {
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	gap: 2px;
+	margin-inline-start: auto;
 	flex: 0 0 auto;
 }
 
 .is-mobile .csv-deck-mobile-triggers .csv-deck-action {
-	width: 34px;
-	height: 34px;
+	width: 44px;
+	height: 44px;
 	border-radius: 9px;
 }
 
 .is-mobile .csv-deck-mobile-triggers .csv-deck-action .svg-icon {
 	width: var(--csv-deck-icon-lg);
 	height: var(--csv-deck-icon-lg);
+}
+
+.is-mobile .csv-deck-mobile-triggers button.csv-deck-add-row-btn {
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+	box-shadow: none;
+}
+
+.is-mobile .csv-deck-mobile-triggers .csv-deck-add-row-btn .svg-icon {
+	width: 24px;
+	height: 24px;
+}
+
+.is-mobile .csv-deck-mobile-triggers .csv-deck-add-row-btn .cd-duo {
+	display: none;
 }
 
 .is-mobile .csv-deck-mobile-tools-btn {
@@ -3836,7 +3908,8 @@ mark.csv-deck-match {
 }
 
 .is-mobile .csv-deck-toolbar.is-mobile-search .csv-deck-view-switch,
-.is-mobile .csv-deck-toolbar.is-mobile-search .csv-deck-mobile-meta,
+.is-mobile .csv-deck-toolbar.is-mobile-search button.csv-deck-mobile-meta,
+.is-mobile .csv-deck-toolbar.is-mobile-search button.csv-deck-mobile-view,
 .is-mobile .csv-deck-toolbar.is-mobile-search .csv-deck-mobile-triggers {
 	display: none;
 }
@@ -3853,26 +3926,24 @@ mark.csv-deck-match {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	min-width: 34px;
-	min-height: 34px;
+	min-width: 42px;
+	min-height: 42px;
 	flex: 0 0 auto;
 }
 
 .is-mobile .csv-deck-search-native input.csv-deck-search {
-	height: 34px;
-	font-size: var(--font-ui-medium);
+	height: 40px;
+	font-size: max(16px, var(--font-ui-medium));
 }
 
-/* View tools strip stays collapsed until toggled, then unfolds as one smooth horizontal bar. */
+/* Secondary tools wrap instead of hiding actions beyond an unmarked scroll edge. */
 .is-mobile .csv-deck-toolbar-strip {
 	display: none;
 	flex: 0 0 auto;
 	width: 100%;
-	flex-wrap: nowrap;
-	overflow-x: auto;
-	-webkit-overflow-scrolling: touch;
-	scrollbar-width: none;
-	gap: 6px;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 4px;
 }
 
 .is-mobile .csv-deck-toolbar.is-mobile-tools .csv-deck-toolbar-strip {
@@ -3883,46 +3954,110 @@ mark.csv-deck-match {
 	animation: csv-deck-pop-in 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.is-mobile .csv-deck-toolbar-strip::-webkit-scrollbar {
-	display: none;
+.is-mobile .csv-deck button.csv-deck-mobile-more {
+	display: inline-flex;
 }
 
-.is-mobile .csv-deck-strip-inspector {
+.is-mobile .csv-deck-toolbar-strip .csv-deck-toolbar-sep,
+.is-mobile .csv-deck .csv-deck-toolbar-strip button:is(.csv-deck-strip-filter, .csv-deck-add-row-btn, .csv-deck-secondary, .csv-deck-write-sort) {
 	display: none;
 }
 
 .is-mobile .csv-deck button.csv-deck-pill-btn {
-	height: 32px;
-	padding: 0 11px;
+	height: 40px;
+	max-width: 100%;
+	padding: 0 8px;
 	font-size: var(--font-ui-small);
-	border-radius: 999px;
+	border-radius: var(--radius-m);
 	background-color: var(--background-secondary);
 	border-color: var(--background-modifier-border);
+}
+
+.is-mobile .csv-deck-pill-btn-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .is-mobile .csv-deck button.csv-deck-pill-btn.is-active {
 	background-color: var(--csv-deck-accent-soft);
 	border-color: var(--csv-deck-accent-border);
-	color: var(--text-accent);
+	color: var(--csv-deck-accent-text);
 }
 
 .is-mobile .csv-deck-toolbar-strip .csv-deck-action {
-	min-width: 32px;
-	min-height: 32px;
+	min-width: 40px;
+	min-height: 40px;
 	flex: 0 0 auto;
+}
+
+.is-mobile .csv-deck button.csv-deck-empty-action {
+	min-height: 42px;
+	font-size: var(--font-ui-small);
 }
 
 .is-mobile .csv-deck-view-switch .csv-deck-action {
-	min-width: 30px;
-	width: 30px;
-	min-height: 28px;
-	height: 28px;
+	width: 44px;
+	height: 40px;
 	padding: 0;
 }
 
-.is-mobile .csv-deck button.csv-deck-write-sort {
-	height: 32px;
-	flex: 0 0 auto;
+@container deck-toolbar (max-width: 530px) {
+	.is-mobile .csv-deck-view-switch {
+		display: none;
+	}
+
+	.is-mobile .csv-deck button.csv-deck-mobile-view {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 4px;
+		padding: 0;
+		width: 50px;
+		height: 44px;
+		color: var(--text-normal);
+	}
+
+	.csv-deck-mobile-view span {
+		display: flex;
+		--icon-size: 20px;
+	}
+
+	.csv-deck-mobile-view span:last-child {
+		--icon-size: 13px;
+		color: var(--text-muted);
+	}
+}
+
+@container deck-toolbar (max-width: 348px) {
+	.is-mobile .csv-deck-toolbar-primary,
+	.is-mobile .csv-deck-toolbar-strip {
+		gap: 2px;
+	}
+
+	.is-mobile .csv-deck button.csv-deck-mobile-view {
+		width: 44px;
+		gap: 2px;
+	}
+
+	.is-mobile .csv-deck-mobile-triggers .csv-deck-action {
+		width: 40px;
+	}
+
+	.is-mobile .csv-deck button.csv-deck-mobile-meta {
+		padding: 0 2px;
+	}
+
+	.is-mobile .csv-deck button.csv-deck-pill-btn {
+		padding: 0 4px;
+	}
+}
+
+@container deck-toolbar (max-width: 300px) {
+	.is-mobile .csv-deck button.csv-deck-pill-btn {
+		gap: 3px;
+		font-size: var(--font-ui-smaller);
+	}
 }
 
 /* Reclaim bottom viewport space on phones: row/filter counts live in the slim top bar. */
@@ -4083,6 +4218,50 @@ mark.csv-deck-match {
 	font-size: var(--font-ui-small);
 }
 
+.is-mobile .csv-deck-popover.csv-deck-filter-popover {
+	bottom: var(--csv-deck-sheet-bottom, 0px) !important;
+	max-width: 100%;
+	max-height: min(82%, var(--csv-deck-sheet-height, 100%));
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scroll-padding: 8px;
+	container: deck-filter / inline-size;
+}
+
+.is-mobile .csv-deck-filter-popover > * {
+	flex-shrink: 0;
+}
+
+.is-mobile .csv-deck-filter-popover .csv-deck-filter-list {
+	max-height: none;
+	overflow: visible;
+}
+
+.is-mobile .csv-deck-filter-popover.is-short {
+	max-height: var(--csv-deck-sheet-height, 100%);
+	padding-bottom: max(4px, env(safe-area-inset-bottom));
+}
+
+.is-mobile .csv-deck-filter-popover.is-short .csv-deck-sheet-handle {
+	display: none;
+}
+
+.is-mobile .csv-deck-filter-popover.is-short .csv-deck-popover-header {
+	padding-top: 2px;
+}
+
+.is-mobile .csv-deck-filter-popover .csv-deck-popover-close,
+.is-mobile .csv-deck-filter-popover .csv-deck-filter-clear-link {
+	min-width: 40px;
+	min-height: 40px;
+}
+
+.is-mobile .csv-deck-filter-footer {
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
 .is-mobile .csv-deck-filter-row-card {
 	flex-wrap: wrap;
 	gap: 8px;
@@ -4100,18 +4279,45 @@ mark.csv-deck-match {
 }
 
 .is-mobile .csv-deck-filter-val {
-	flex: 1 1 calc(100% - 44px);
-	height: 38px;
-	font-size: var(--font-ui-medium);
+	flex: 1 1 calc(100% - 48px);
+	height: 40px;
+	font-size: max(16px, var(--font-ui-medium));
+}
+
+.is-mobile .csv-deck-filter-row-card input.csv-deck-filter-val {
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 6px;
+}
+
+.is-mobile .csv-deck-filter-row-card input.csv-deck-filter-val:focus {
+	border-color: var(--interactive-accent);
+	box-shadow: var(--csv-deck-accent-ring);
 }
 
 .is-mobile .csv-deck-filter-remove {
-	width: 34px;
-	height: 34px;
+	width: 40px;
+	height: 40px;
+}
+
+@container deck-filter (min-width: 520px) {
+	.is-mobile .csv-deck-filter-row-card {
+		flex-wrap: nowrap;
+		padding: 6px;
+	}
+
+	.is-mobile .csv-deck-filter-select.is-col,
+	.is-mobile .csv-deck-filter-select.is-op {
+		flex: 1 1 28%;
+	}
+
+	.is-mobile .csv-deck-filter-val {
+		flex: 2 1 34%;
+	}
 }
 
 .is-mobile .csv-deck button.csv-deck-filter-add-btn {
-	height: 36px;
+	height: 40px;
 	padding: 0 12px;
 	font-size: var(--font-ui-small);
 }
@@ -5121,8 +5327,13 @@ mark.csv-deck-match {
 	font-size: var(--font-ui-small);
 }
 
+.is-mobile .csv-deck-create-modal :is(.csv-deck-create-input, .csv-deck-create-textarea) {
+	min-height: 42px;
+	font-size: max(16px, var(--font-ui-medium));
+}
+
 .is-mobile .csv-deck-create-modal button.csv-deck-create-pill-btn {
-	min-height: 32px;
+	min-height: 40px;
 	padding: 4px 12px;
 	font-size: var(--font-ui-small);
 }
@@ -5208,6 +5419,8 @@ mark.csv-deck-match {
 .csv-deck button.csv-deck-active-filter-text {
 	display: inline-flex;
 	align-items: center;
+	min-width: 0;
+	flex-shrink: 1;
 	gap: 5px;
 	height: 100%;
 	padding: 0 6px 0 9px;
@@ -5216,19 +5429,27 @@ mark.csv-deck-match {
 	border-radius: 0;
 	background-color: transparent;
 	box-shadow: none;
-	color: var(--text-accent);
+	color: var(--csv-deck-accent-text);
 	font-size: 11px;
 	line-height: 1;
 	cursor: pointer;
 }
 
 .csv-deck-active-filter-col {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	font-weight: var(--font-semibold);
-	opacity: 0.85;
+}
+
+.csv-deck-active-filter-chip.is-unresolved .csv-deck-active-filter-col {
+	color: var(--csv-deck-error-text);
 }
 
 .csv-deck-active-filter-expr {
-	max-width: 160px;
+	flex-shrink: 0;
+	max-width: min(160px, 50%);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -5236,6 +5457,7 @@ mark.csv-deck-match {
 
 .csv-deck button.csv-deck-active-filter-remove {
 	display: inline-flex;
+	flex: none;
 	align-items: center;
 	justify-content: center;
 	width: 22px;
@@ -5246,8 +5468,7 @@ mark.csv-deck-match {
 	border-radius: 0;
 	background-color: transparent;
 	box-shadow: none;
-	color: var(--text-accent);
-	opacity: 0.7;
+	color: var(--csv-deck-accent-text);
 	cursor: pointer;
 }
 
@@ -5392,11 +5613,21 @@ kbd.csv-deck-kbd {
 }
 
 .is-mobile .csv-deck-active-filter-chip {
-	height: 28px;
+	height: 36px;
+}
+
+.is-mobile .csv-deck button.csv-deck-active-filter-text,
+.is-mobile .csv-deck button.csv-deck-active-filter-clear {
+	font-size: var(--font-ui-smaller);
+	height: 100%;
+}
+
+.is-mobile .csv-deck button.csv-deck-active-filter-clear {
+	min-height: 36px;
 }
 
 .is-mobile .csv-deck button.csv-deck-active-filter-remove {
-	width: 26px;
+	min-width: 36px;
 }
 
 .is-mobile .csv-deck-shortcuts-grid {

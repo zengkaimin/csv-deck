@@ -13,7 +13,6 @@ import {
 } from './chartModel.ts';
 import { resolveOptionTone } from './richFields.ts';
 import type { Column, TableModel, ViewState } from './viewModel.ts';
-import { isFiltering } from './viewModel.ts';
 
 /**
  * Interactive Chart & Pivot Summary view powered by Obsidian's built-in Pele
@@ -30,7 +29,7 @@ export interface ChartHost {
 	readonly component: Component;
 	onFilterByBucket(columnKey: string, value: string, isEmpty: boolean): void;
 	onChartConfigChange?(config: ChartConfig): void;
-	onClearFilters?(): void;
+	onEmpty(parent: HTMLElement): void;
 }
 
 interface PeleRuntime {
@@ -86,7 +85,7 @@ export class ChartView {
 			this.barEl.empty();
 			this.bodyEl.empty();
 			this.lastMermaidSource = null;
-			this.bodyEl.createDiv({ cls: 'csv-deck-gallery-empty', text: t('noColumnsYet') });
+			this.host.onEmpty(this.bodyEl);
 			return;
 		}
 
@@ -106,17 +105,7 @@ export class ChartView {
 		if (model.visible.length === 0) {
 			this.lastMermaidSource = null;
 			this.renderControls(model.columns, numericCols, groupCol, valueCol);
-			const empty = this.bodyEl.createDiv({ cls: 'csv-deck-gallery-empty' });
-			const filtering = isFiltering(state);
-			empty.createDiv({ text: filtering ? t('noRowsMatch') : t('headerOnly') });
-			if (filtering && this.host.onClearFilters) {
-				const btn = empty.createEl('button', {
-					cls: 'csv-deck-gallery-empty-action',
-					text: t('clearFilters'),
-					attr: { type: 'button' },
-				});
-				btn.addEventListener('click', () => this.host.onClearFilters?.());
-			}
+			this.host.onEmpty(this.bodyEl);
 			return;
 		}
 

@@ -3,6 +3,7 @@ import { Modal, Setting } from 'obsidian';
 
 import { columnLabel, columnTypeLabel, t } from '../i18n.ts';
 import { parseBoolean } from '../csv/types.ts';
+import { autoSize } from './dom.ts';
 import { toggleBooleanText } from './inspectorModel.ts';
 import type { FieldFormat } from './richFields.ts';
 import { parseMultiSelect, parseProgress, resolveOptionTone, toggleMultiSelectValue } from './richFields.ts';
@@ -30,6 +31,8 @@ export interface CreateRowOptions {
 	optionColors?: Readonly<Record<string, Readonly<Record<string, number>>>>;
 	/** Optional pre-filled values keyed by column index (e.g., from a Kanban lane). */
 	initial?: Record<number, string>;
+	/** Leave the form open for copying if a sync has changed its columns. */
+	canSubmit: () => boolean;
 }
 
 /** Resolves with a map of `columnIndex -> value`, or null if cancelled. */
@@ -106,7 +109,7 @@ class CreateRowModal extends Modal {
 				const row = fieldEl.createDiv({ cls: 'csv-deck-card-progress-editor' });
 				const slider = row.createEl('input', {
 					cls: 'csv-deck-card-progress-slider',
-					attr: { type: 'range', min: '0', max: '100', step: '5' },
+					attr: { type: 'range', min: '0', max: '100', step: '5', 'aria-label': columnLabel(column) },
 				});
 				slider.value = String(pct);
 				const readout = row.createSpan({ cls: 'csv-deck-card-progress-pct', text: current ? `${pct}%` : '—' });
@@ -123,13 +126,13 @@ class CreateRowModal extends Modal {
 				const row = fieldEl.createDiv({ cls: 'csv-deck-card-bool-row' });
 				const checkbox = row.createEl('input', {
 					cls: 'csv-deck-card-checkbox',
-					attr: { type: 'checkbox' },
+					attr: { type: 'checkbox', 'aria-label': columnLabel(column) },
 				});
 				checkbox.checked = parseBoolean(current) === true;
 
 				const input = row.createEl('input', {
 					cls: 'csv-deck-create-input',
-					attr: { type: 'text', placeholder: t('emptyPlaceholder') },
+					attr: { type: 'text', placeholder: t('emptyPlaceholder'), 'aria-label': columnLabel(column) },
 				});
 				input.value = current;
 
@@ -149,7 +152,7 @@ class CreateRowModal extends Modal {
 
 			const input = fieldEl.createEl('textarea', {
 				cls: 'csv-deck-create-textarea',
-				attr: { rows: '1', spellcheck: 'false', placeholder: t('emptyPlaceholder') },
+				attr: { rows: '1', spellcheck: 'false', placeholder: t('emptyPlaceholder'), 'aria-label': columnLabel(column) },
 			});
 			input.value = current;
 			autoSize(input);
@@ -230,7 +233,7 @@ class CreateRowModal extends Modal {
 
 	private bindSubmitShortcut(el: HTMLElement): void {
 		el.addEventListener('keydown', (event) => {
-			if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+			if (!event.isComposing && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
 				event.preventDefault();
 				this.submit();
 			}
@@ -238,6 +241,7 @@ class CreateRowModal extends Modal {
 	}
 
 	private submit(): void {
+		if (!this.options.canSubmit()) return;
 		this.submitted = true;
 		this.close();
 	}
@@ -246,10 +250,4 @@ class CreateRowModal extends Modal {
 		this.contentEl.empty();
 		this.resolve(this.submitted ? this.values : null);
 	}
-}
-
-function autoSize(textarea: HTMLTextAreaElement): void {
-	textarea.setCssProps({ height: 'auto' });
-	const height = textarea.scrollHeight;
-	if (height > 0) textarea.setCssProps({ height: `${height}px` });
 }

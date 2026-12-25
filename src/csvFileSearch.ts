@@ -10,8 +10,12 @@ export function compareCsvFiles(a: CsvFile, b: CsvFile): number {
 }
 
 /** Rank before SuggestModal applies its display limit. Keep Obsidian's fuzzy order within each group. */
-export function prioritizeCsvNames<T extends CsvFile>(results: FuzzyMatch<T>[], query: string): FuzzyMatch<T>[] {
+export function prioritizeCsvNames<T extends CsvFile>(results: FuzzyMatch<T>[], query: string, currentPath?: string): FuzzyMatch<T>[] {
 	const term = query.trim();
+	if (!term && currentPath) {
+		const current = results.find(match => match.item.path === currentPath);
+		if (current) return [current, ...results.filter(match => match !== current)];
+	}
 	if (!term || !results.length || term.includes('/')) return results;
 	// Match the original string. Lowercasing characters such as İ changes UTF-16 offsets.
 	const literal = new RegExp(term.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&'), 'iu');
@@ -32,6 +36,11 @@ export function prioritizeCsvNames<T extends CsvFile>(results: FuzzyMatch<T>[], 
 		const start = item.path.length - item.name.length + hit.index;
 		const group = isExact ? exact : partial;
 		group.push({ item, match: { ...match, matches: [[start, start + length]] } });
+	}
+	// A search for an open filename should select a namesake in another folder first.
+	if (currentPath && exact.length > 1) {
+		const current = exact.findIndex(match => match.item.path === currentPath);
+		if (current >= 0) exact.push(...exact.splice(current, 1));
 	}
 	return exact.concat(partial, other);
 }

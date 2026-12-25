@@ -1,7 +1,7 @@
 import type { App, Component } from 'obsidian';
 import { Platform, TFile, setIcon } from 'obsidian';
 
-import { columnLabel, formatMoreFields, formatRowNumber, formatShowMore, t } from '../i18n.ts';
+import { columnLabel, formatMoreFields, formatRowNumber, formatShowMore } from '../i18n.ts';
 import { ICONS } from '../icons.ts';
 import { isUrl } from './fields.ts';
 import { appendHighlighted } from './inspector.ts';
@@ -11,7 +11,7 @@ import { renderRichValue } from './richRender.ts';
 import type { RowGroup } from './viewHelpers.ts';
 import { buildGroups, detectImageRef, shortenUrl, visibleColumnsOf } from './viewHelpers.ts';
 import type { Column, TableModel, ViewState } from './viewModel.ts';
-import { CELL_ERROR, isFiltering } from './viewModel.ts';
+import { CELL_ERROR } from './viewModel.ts';
 import { asElement } from './dom.ts';
 
 /**
@@ -29,14 +29,11 @@ const CARD_PREVIEW_FIELDS = 5;
 export interface GalleryHost {
 	readonly app: App;
 	readonly component: Component;
-	readonly readOnly: boolean;
 	readonly sourcePath: string;
 	onSelectCard(rowIndex: number): void;
 	onRowContextMenu(event: MouseEvent, rowIndex: number): void;
 	onToggleGroup(groupKey: string): void;
-	onAddRow(): void;
-	onShowAllColumns(): void;
-	onClearFilters?(): void;
+	onEmpty(parent: HTMLElement): void;
 }
 
 export class GalleryView {
@@ -78,43 +75,8 @@ export class GalleryView {
 		this.compiledRules = compileConditionalRules(state.conditionalRules, model.columns);
 		const columns = visibleColumnsOf(model.columns, state.hidden);
 
-		if (columns.length === 0) {
-			const empty = this.containerEl.createDiv({ cls: 'csv-deck-gallery-empty' });
-			empty.createDiv({
-				text: model.columns.length === 0 ? t('noColumnsYet') : t('allColumnsHidden'),
-			});
-			if (model.columns.length > 0) {
-				const btn = empty.createEl('button', {
-					cls: 'csv-deck-gallery-empty-action',
-					text: t('showAllColumns'),
-					attr: { type: 'button' },
-				});
-				btn.addEventListener('click', () => this.host.onShowAllColumns());
-			}
-			return;
-		}
-
-		if (model.visible.length === 0) {
-			const empty = this.containerEl.createDiv({ cls: 'csv-deck-gallery-empty' });
-			const filtering = isFiltering(state);
-			empty.createDiv({
-				text: filtering ? t('noRowsMatch') : t('headerOnly'),
-			});
-			if (filtering && this.host.onClearFilters) {
-				const btn = empty.createEl('button', {
-					cls: 'csv-deck-gallery-empty-action',
-					text: t('clearFilters'),
-					attr: { type: 'button' },
-				});
-				btn.addEventListener('click', () => this.host.onClearFilters?.());
-			} else if (!filtering && !this.host.readOnly) {
-				const btn = empty.createEl('button', {
-					cls: 'csv-deck-gallery-empty-action',
-					text: t('addRow'),
-					attr: { type: 'button' },
-				});
-				btn.addEventListener('click', () => this.host.onAddRow());
-			}
+		if (!columns.length || !model.visible.length) {
+			this.host.onEmpty(this.containerEl);
 			return;
 		}
 

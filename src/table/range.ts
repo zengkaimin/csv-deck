@@ -17,6 +17,15 @@ export interface CellRef {
 	column: number;
 }
 
+/** Whole-row shift selection follows the rendered order, including collapsed groups. */
+export function rowSpan(order: readonly number[], anchor: number, to: number): number[] {
+	const start = order.indexOf(anchor);
+	const end = order.indexOf(to);
+	if (end < 0) return [];
+	if (start < 0) return [to];
+	return order.slice(Math.min(start, end), Math.max(start, end) + 1);
+}
+
 /** The rows and columns a range covers, each in the order they are displayed. */
 export interface RangeArea {
 	rows: number[];
